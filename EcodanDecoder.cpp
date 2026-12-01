@@ -609,7 +609,7 @@ void ECODANDECODER::Process0x10(uint8_t *Buffer, EcodanStatus *Status) {
 
 void ECODANDECODER::Process0x11(uint8_t *Buffer, EcodanStatus *Status) {
   uint8_t DipSwitch1, DipSwitch2, DipSwitch3, DipSwitch4, DipSwitch5, DipSwitch6, DipSwitch7;
-  bool HasCooling, Has2Zone, Simple2Zone;
+  bool HasCooling, Has2Zone, Simple2Zone, HasMixingTank;
 
   for (int i = 1; i < 16; i++) {
     Array0x11[i] = Buffer[i];
@@ -629,6 +629,8 @@ void ECODANDECODER::Process0x11(uint8_t *Buffer, EcodanStatus *Status) {
   } else {
     HasCooling = false;
   }
+
+  HasMixingTank = IS_BIT_SET(DipSwitch2, 5);  // SW2-6: Mixing Tank fitted
 
   if (IS_BIT_SET(DipSwitch3, 5) && !IS_BIT_SET(DipSwitch2, 6)) {  // SW3-6 True, SW2-7 False
     Has2Zone = true;
@@ -650,6 +652,7 @@ void ECODANDECODER::Process0x11(uint8_t *Buffer, EcodanStatus *Status) {
   Status->DipSwitch7 = DipSwitch7;
   Status->Has2Zone = Has2Zone;
   Status->Simple2Zone = Simple2Zone;
+  Status->HasMixingTank = HasMixingTank;
   Status->HasCooling = HasCooling;
   Status->HasAnsweredDips = true;
 }

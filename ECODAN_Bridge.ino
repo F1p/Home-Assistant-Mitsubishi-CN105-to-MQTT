@@ -446,6 +446,7 @@ void HeatingFlowFollower(void);
 void LoadFloorTable(void);
 void SaveFloorTable(void);
 int EffectiveFloorHz(float oat);
+float ControlFlowTemperature(void);
 
 #ifdef ESP32  // Define the M5Stack AtomS3
 void CheckForOTAUpdates(void);
@@ -1099,7 +1100,7 @@ void loop() {
       HeatPump.Status.ProhibitHeatingZ1 = HeatPump.Status.ProhibitCoolingZ1 = HeatPump.Status.ProhibitHeatingZ2 = HeatPump.Status.ProhibitCoolingZ2 = 1;  // Optimistic, until the FTC reports them
     }
 
-    if (HeatPump.Status.Zone1FlowTemperatureSetpoint > 0 && abs(HeatPump.Status.HeaterOutputFlowTemperature - HeatPump.Status.Zone1FlowTemperatureSetpoint) > 4) {
+    if (HeatPump.Status.Zone1FlowTemperatureSetpoint > 0 && abs(ControlFlowTemperature() - HeatPump.Status.Zone1FlowTemperatureSetpoint) > 4) {
       ShortCycleCauseNumber = 1;
     } else if (HeatPump.Status.SystemOperationMode == 0) {
       ShortCycleCauseNumber = 2;
@@ -1119,7 +1120,7 @@ void loop() {
     if (HeatPump.Status.HeatCool == 0 && HeatPump.Status.HeatingControlModeZ1 == 1) {  // Heating and Fixed Flow
       // 7.1.3: handled once per completed FTC read by HeatingFlowFollower() (absolute target, floor aware), not on every loop pass
     } else if (HeatPump.Status.HeatCool == 1 && HeatPump.Status.HeatingControlModeZ1 == HEATING_CONTROL_MODE_COOL_FLOW_TEMP) {  // Cooling and Fixed Flow
-      if ((HeatPump.Status.HeaterOutputFlowTemperature - HeatPump.Status.Zone1FlowTemperatureSetpoint < -1.0) && (FlowTemp_Last > HeatPump.Status.HeaterOutputFlowTemperature)) {
+      if ((ControlFlowTemperature() - HeatPump.Status.Zone1FlowTemperatureSetpoint < -1.0) && (FlowTemp_Last > ControlFlowTemperature())) {
         // On entry of a new high flow temperature
         if (Flow_Inc_Count == 0) {
           FlowTemp_Target = HeatPump.Status.Zone1FlowTemperatureSetpoint;
@@ -1135,7 +1136,7 @@ void loop() {
           FlowTemp_Target = HeatPump.Status.Zone1FlowTemperatureSetpoint;
           FlowFollowingActive = false;
         }
-      } else if ((Flow_Inc_Count > 0) && (HeatPump.Status.HeaterOutputFlowTemperature - HeatPump.Status.Zone1FlowTemperatureSetpoint > -0.5)) {  // Flow Temp reducer if within 0.5C
+      } else if ((Flow_Inc_Count > 0) && (ControlFlowTemperature() - HeatPump.Status.Zone1FlowTemperatureSetpoint > -0.5)) {  // Flow Temp reducer if within 0.5C
         HeatPump.SetFlowSetpoint((HeatPump.Status.Zone1FlowTemperatureSetpoint + 0.5), HeatPump.Status.HeatingControlModeZ1, ZONE1);             // Need to avoid overwriting by onboard weather curve..
         HeatPump.Status.Zone1FlowTemperatureSetpoint += 0.5;
         write_thermostats();
@@ -1143,9 +1144,9 @@ void loop() {
         if (Flow_Inc_Count == 0) { FlowFollowingActive = false; }  // End Flow Following
       }
     }
-    FlowTemp_Last = HeatPump.Status.HeaterOutputFlowTemperature;  // Last Loop Flow Temperature
+    FlowTemp_Last = ControlFlowTemperature();  // Last Loop Flow Temperature
   } else {
-    FlowTemp_Last = HeatPump.Status.HeaterOutputFlowTemperature;  // Keep tracking while gated, so the first pass after it opens is not a false rising edge from a stale or zero value
+    FlowTemp_Last = ControlFlowTemperature();  // Keep tracking while gated, so the first pass after it opens is not a false rising edge from a stale or zero value
   }
 
   // -- Exit Onboard Compensation Curve if System Operation Modes Change -- //
@@ -3081,7 +3082,7 @@ void post_dhw_flow_follower(void) {
     return;
   }
 
-  float Follow_FSP = HeatPump.Status.HeaterOutputFlowTemperature - PostDHW_Descent_Offset;  // Always below the actual flow
+  float Follow_FSP = ControlFlowTemperature() - PostDHW_Descent_Offset;  // Always below the actual flow
   // No FlowTempMax cap here: straight after Hot Water the actual flow can be above it, and a setpoint more than 2C below the actual flow makes the FTC stop the outdoor unit
 
   bool canFollow = (HeatPump.Status.HeatingControlModeZ1 == 1 && unitSettings.shortcycleprotectionenabled && unitSettings.z1_active);  // Same Fixed Flow + Active Control conditions as dhw_flow_follower
@@ -3219,6 +3220,16 @@ void LearnFloor(void) {
   if (FloorTableDirty && (FloorTableSavedMs == 0 || millis() - FloorTableSavedMs >= FLOOR_SAVE_INTERVAL_MS)) { SaveFloorTable(); }
 }
 
+// Flow temperature the FTC compares with the Zone 1 flow setpoint, used by the short cycle protection / flow following comparisons.
+// With a Mixing Tank (SW2-6) on a single zone system the FTC controls on the Zone 1 flow sensor, downstream of the tank, not the heater output.
+// Falls back to the heater output if the Zone 1 flow reading is not available (0). No Mixing Tank, or 2 Zone: heater output as before.
+float ControlFlowTemperature(void) {
+  if (HeatPump.Status.HasMixingTank && !HeatPump.Status.Has2Zone && HeatPump.Status.Zone1FlowTemperature > 0) {
+    return HeatPump.Status.Zone1FlowTemperature;
+  }
+  return HeatPump.Status.HeaterOutputFlowTemperature;
+}
+
 // Room temperature + setpoint used by the floor-run stop, from the same source as Room Influence
 bool GetZ1Room(float &room, float &setpoint) {
   if (unitSettings.z1_use_local_sensor) {
@@ -3252,7 +3263,7 @@ void HeatingFlowFollower(void) {
 
   static float FollowBase = 0;  // FSP following started from (as 7.1.2: offsets and the overshoot cap are counted from here)
 
-  float flow = HeatPump.Status.HeaterOutputFlowTemperature;
+  float flow = ControlFlowTemperature();
   float fsp = HeatPump.Status.Zone1FlowTemperatureSetpoint;
   if (Flow_Inc_Count == 0) { FlowTemp_Target = fsp; }  // Not following: the current FSP is the user's target (restored when the curve is off)
   float base = unitSettings.z1_active ? Z1_CurveFSP : FlowTemp_Target;
