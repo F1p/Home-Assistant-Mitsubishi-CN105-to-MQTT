@@ -609,7 +609,7 @@ void ECODANDECODER::Process0x10(uint8_t *Buffer, EcodanStatus *Status) {
 
 void ECODANDECODER::Process0x11(uint8_t *Buffer, EcodanStatus *Status) {
   uint8_t DipSwitch1, DipSwitch2, DipSwitch3, DipSwitch4, DipSwitch5, DipSwitch6, DipSwitch7;
-  bool HasCooling, Has2Zone, Simple2Zone, HasMixingTank;
+  bool HasCooling, Has2Zone, Simple2Zone, HasMixingTank, HasCascade, IsCascadeMaster;
 
   for (int i = 1; i < 16; i++) {
     Array0x11[i] = Buffer[i];
@@ -643,6 +643,10 @@ void ECODANDECODER::Process0x11(uint8_t *Buffer, EcodanStatus *Status) {
     Simple2Zone = false;
   }
 
+  HasCascade = IS_BIT_SET(DipSwitch4, 0);       // SW4-1: Has Cascade
+  IsCascadeMaster = IS_BIT_SET(DipSwitch4, 1);  // SW4-2: Is the Master Unit
+
+
   Status->DipSwitch1 = DipSwitch1;
   Status->DipSwitch2 = DipSwitch2;
   Status->DipSwitch3 = DipSwitch3;
@@ -654,6 +658,8 @@ void ECODANDECODER::Process0x11(uint8_t *Buffer, EcodanStatus *Status) {
   Status->Simple2Zone = Simple2Zone;
   Status->HasMixingTank = HasMixingTank;
   Status->HasCooling = HasCooling;
+  Status->HasCascade = HasCascade;
+  Status->IsCascadeMaster = IsCascadeMaster;
   Status->HasAnsweredDips = true;
 }
 
