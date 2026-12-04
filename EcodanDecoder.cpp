@@ -426,8 +426,8 @@ void ECODANDECODER::Process0x07(uint8_t *Buffer, EcodanStatus *Status) {
     Array0x07[i] = Buffer[i];
   }
 
-  InputPower = Buffer[4];
-  OutputPower = Buffer[6];
+  InputPower = Buffer[4];   // kW without a meter. With an electric meter (SW3-4) the units change (Wh, scale not yet confirmed)
+  OutputPower = Buffer[6];  // kW heater power without a meter. With a heat meter (SW3-8) the units change (not yet confirmed)
   EnergyConsumedIncreasing = ExtractUInt16(Buffer, 11) / 10.0f;
 
   Status->InputPower = InputPower;
@@ -645,6 +645,9 @@ void ECODANDECODER::Process0x11(uint8_t *Buffer, EcodanStatus *Status) {
 
   HasCascade = IS_BIT_SET(DipSwitch4, 0);       // SW4-1: Has Cascade
   IsCascadeMaster = IS_BIT_SET(DipSwitch4, 1);  // SW4-2: Is the Master Unit
+
+  Status->HasElectricMeter = IS_BIT_SET(DipSwitch3, 3);  // SW3-4: Electric energy meter fitted (InputPower in Wh)
+  Status->HasHeatMeter = IS_BIT_SET(DipSwitch3, 7);      // SW3-8: Heat meter fitted (OutputPower in Wh)
 
 
   Status->DipSwitch1 = DipSwitch1;

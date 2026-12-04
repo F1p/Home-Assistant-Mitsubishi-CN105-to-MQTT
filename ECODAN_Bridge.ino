@@ -2151,6 +2151,12 @@ void SystemReport(void) {
   int CompressorFrequency;
   const bool CascadeMaster = HeatPump.Status.HasCascade && HeatPump.Status.IsCascadeMaster;  // Master FTC: no outdoor unit of its own, InputPower reads 0
 
+  // Energy meters (SW3-4 electric, SW3-8 heat): the FTC then reports InputPower / OutputPower in meter units (Wh, scale not yet confirmed)
+  // instead of whole kW. Until the conversion is known, those raw values are NOT used in any calculation: the onboard estimates are used
+  // unclamped, and the raw values are only published (InputPower / HeaterPower) for analysis.
+  const bool MeteredInput = HeatPump.Status.HasElectricMeter;
+  const bool MeteredOutput = HeatPump.Status.HasHeatMeter;
+
   if (CascadeMaster) {
     CompressorFrequency = HeatPump.Status.Compressor1Freq + HeatPump.Status.Compressor2Freq + HeatPump.Status.Compressor3Freq + HeatPump.Status.Compressor4Freq;
   } else {
@@ -2207,7 +2213,7 @@ void SystemReport(void) {
   }
 
   EstInputPower = x;
-  if (!CascadeMaster) {  // Single unit or cascade slave: keep the estimate inside the FTC's own reading band. Master: InputPower is 0, so no clamp
+  if (!CascadeMaster && !MeteredInput) {  // Single unit or cascade slave: keep the estimate inside the FTC's own reading band (whole kW). Master: InputPower is 0. Electric meter: InputPower is not kW, so no clamp
     if (EstInputPower < Min_Input_Power) { EstInputPower = Min_Input_Power; }
     if (EstInputPower > Max_Input_Power) { EstInputPower = Max_Input_Power; }
   }
@@ -2216,12 +2222,12 @@ void SystemReport(void) {
 
   if (HeatPump.Status.ImmersionActive == 1 || HeatPump.Status.Booster1Active == 1 || HeatPump.Status.Booster2Active == 1) {  // Account for Immersion or Booster Instead of HP
     Non_HP_Mode = true;
-    if (CompressorFrequency == 0) {                                                                          // Heater-only running (no compressor): the estimate above is only standby draw, and an immersion is not seen by the primary loop deltaT
-      if (HeatPump.Status.InputPower > 0) { EstInputPower = HeatPump.Status.InputPower; }                    // Uses Booster/Immersion Size in MRC
-      if (HeatPump.Status.OutputPower > 0) { OutputPower = HeatOutputPower = HeatPump.Status.OutputPower; }  // Resistive heater: output follows the FTC reported heater power
-    } else {                                                                                                 // Compressor running with Booster assist (unchanged behaviour)
-      if (EstInputPower == 0) { EstInputPower = HeatPump.Status.InputPower; }                                // Uses Booster/Immersion Size in MRC
-      if (OutputPower == 0) { OutputPower = HeatOutputPower = HeatPump.Status.OutputPower; }
+    if (CompressorFrequency == 0) {                                                // Heater-only running (no compressor): the estimate above is only standby draw, and an immersion is not seen by the primary loop deltaT
+      if (!MeteredInput && HeatPump.Status.InputPower > 0) { EstInputPower = HeatPump.Status.InputPower; }                    // Uses Booster/Immersion Size in MRC (kW only, not with a meter fitted)
+      if (!MeteredOutput && HeatPump.Status.OutputPower > 0) { OutputPower = HeatOutputPower = HeatPump.Status.OutputPower; }  // Resistive heater: output follows the FTC reported heater power (kW only)
+    } else {                                                                       // Compressor running with Booster assist
+      if (EstInputPower == 0 && !MeteredInput) { EstInputPower = HeatPump.Status.InputPower; }                                // Uses Booster/Immersion Size in MRC (kW only)
+      if (OutputPower == 0 && !MeteredOutput) { OutputPower = HeatOutputPower = HeatPump.Status.OutputPower; }                 // (kW only)
     }
   }
 
@@ -2301,8 +2307,8 @@ void SystemReport(void) {
   doc[F("FlowReturnDeltaT")] = HeatPump.Status.HeaterDeltaT;
   doc[F("OutsideTemp")] = round1(Outside_Air_Temp);
   doc[F("Defrost")] = DefrostModeString[HeatPump.Status.Defrost];
-  doc[F("InputPower")] = HeatPump.Status.InputPower;
-  doc[F("HeaterPower")] = HeatPump.Status.OutputPower;
+  doc[F("InputPower")] = HeatPump.Status.InputPower;    // Raw FTC value: kW without a meter, meter units with SW3-4 (for analysis)
+  doc[F("HeaterPower")] = HeatPump.Status.OutputPower;  // Raw FTC value: kW heater power without a meter, meter units with SW3-8 (for analysis)
   doc[F("EstInputPower")] = round2(EstInputPower);
   doc[F("EstCoolingInputPower")] = round2(EstCoolingInputPower);
   doc[F("EstHeatingInputPower")] = round2(EstHeatingInputPower);
@@ -2736,6 +2742,8 @@ void ConfigurationReport(void) {
   doc[F("RefrigerantType")] = HeatPump.Status.RefrigerantType;
   doc[F("ExtUnitSensors")] = HeatPump.Status.OutdoorExtendedSensors;
   doc[F("HasR290DualComp")] = HeatPump.Status.HasR290DualComp;
+  doc[F("HasElectricMeter")] = HeatPump.Status.HasElectricMeter;
+  doc[F("HasHeatMeter")] = HeatPump.Status.HasHeatMeter;
   // Publish only when available
   if (HeatPump.SVCPopulated || HeatPump.Status.CompOpTimes != 0) { doc[F("CompOpTimes")] = HeatPump.Status.CompOpTimes; }
   if (HeatPump.SVCPopulated || HeatPump.Status.LiquidTemp != 0) { doc[F("LiquidTemp")] = HeatPump.Status.LiquidTemp; }
