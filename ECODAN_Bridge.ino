@@ -2986,8 +2986,6 @@ void PublishAllACReports(void) {
 void FastPublish(void) {
   if (HeatPump.Status.FTCVersion != 0) {
     SystemReport();
-    Zone1Report();                                     // Zone climate state/action now come from the zone topics (#88)
-    if (HeatPump.Status.Has2Zone) { Zone2Report(); }  // so keep them at the fast rate, as /Status/System was
     HotWaterReport();
     AdvancedReport();
     AdvancedTwoReport();
