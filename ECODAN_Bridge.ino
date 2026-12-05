@@ -2088,6 +2088,7 @@ void Zone1Report(void) {
   doc[F("ReturnTemp")] = HeatPump.Status.Zone1ReturnTemperature;
   doc[F("InputType")] = ThermostatString[HeatPump.Status.ThermostatZ1];
   doc[F("SystemOperationMode")] = SystemOperationModeText();  // For Zone 1 climate entities, so they read no other entity (#88)
+  doc[F("SystemPower")] = SystemPowerModeString[HeatPump.Status.SystemPowerMode];  // Standby shows the climate action as Off
   doc[F("OpMode")] = HPControlModeString[HeatPump.Status.HeatCool];
   doc[F("HB_ID")] = Heart_Value;
 
@@ -2112,6 +2113,7 @@ void Zone2Report(void) {
   doc[F("ReturnTemp")] = HeatPump.Status.Zone2ReturnTemperature;
   doc[F("InputType")] = ThermostatString[HeatPump.Status.ThermostatZ2];
   doc[F("SystemOperationMode")] = SystemOperationModeText();  // For Zone 2 climate entities, so they read no other entity (#88)
+  doc[F("SystemPower")] = SystemPowerModeString[HeatPump.Status.SystemPowerMode];  // Standby shows the climate action as Off
   doc[F("OpMode")] = HPControlModeString[HeatPump.Status.HeatCool];
   doc[F("HB_ID")] = Heart_Value;
 
@@ -2136,6 +2138,7 @@ void HotWaterReport(void) {
   doc[F("HotWaterMaxTDrop")] = HeatPump.Status.HotWaterMaximumTempDrop;
   doc[F("HotWaterPhase")] = DHWPhaseString[HeatPump.Status.DHWHeatSourcePhase];
   doc[F("SystemOperationMode")] = SystemOperationModeText();  // For the DHW climate entity, so it reads no other entity (#88)
+  doc[F("SystemPower")] = SystemPowerModeString[HeatPump.Status.SystemPowerMode];  // Standby shows the climate action as Off
   doc[F("HB_ID")] = Heart_Value;
 
   serializeJson(doc, Buffer);
