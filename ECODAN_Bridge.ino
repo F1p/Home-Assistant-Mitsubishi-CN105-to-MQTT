@@ -207,7 +207,7 @@ const float PostDHW_Descent_Offset = 0.5;        // During the letdown the flow 
 // -- Floor-aware Anti-Stop Flow Following (7.1.3) -- //
 const float FOLLOW_MARGIN = 1.0;                      // Following holds FSP this far below the measured flow (fewest FTC frequency step-ups in logged data)
 const float FOLLOW_STEP_UP_ERR = 1.5;                 // Follow up once flow - FSP reaches this (the FTC stops the outdoor unit at > +2.0C, flow reads in 0.5C steps)
-const float FOLLOW_URGENT_ERR = 2.0;                  // One more 0.5C step of flow and the FTC stops the outdoor unit: raise without waiting for a second reading
+const float FOLLOW_FAST_LEAD = 3.0;                   // On a fast flow rise the FSP goes this far ABOVE the flow, limited by the ceiling (#91)
 const float FOLLOW_STEP_DOWN_ERR = 0.5;               // Follow down once flow - FSP falls to this, before it reaches 0 (logged: ~30+ step-ups/h with flow at or below FSP)
 const int FLOOR_BUCKETS = 41;                         // 1C outdoor buckets, -20C .. +20C (clamped at the ends)
 const int FLOOR_MIN_VALID_HZ = 10;                    // Lowest frequency accepted as a floor. Some compressors reduce to 16Hz, so nothing above this is assumed
@@ -222,20 +222,7 @@ bool AtFloorNow = false;     // Compressor at or below the learned floor for the
 int FloorHzNow = 0;          // Learned floor for the current outdoor temperature, 0 = unknown
 bool FloorRunEnded = false;  // Room satisfied during a floor run: stop following until the next compressor start
 float FollowOffset = 0;      // Current Zone 1 FSP offset above the curve / user target, from flow following (C)
-uint8_t FollowLowReads = 0;   // Consecutive reads at or below FOLLOW_STEP_DOWN_ERR (persistence before a downward write)
-uint8_t FollowHighReads = 0;  // Consecutive flow readings at or above FOLLOW_STEP_UP_ERR between full reads (persistence before an upward write)
-
-// -- Fast Flow Rise (#91) -- //
-// After a compressor start, or when the water flow rate drops, the flow temperature can rise ~10C/min: through the whole +2.0C band between two full reads
-const float FOLLOW_FAST_RISE = 1.0;                  // Risen by this much (C)...
-const unsigned long FOLLOW_FAST_RISE_MS = 15000;     // ...within this time = fast rise. Must be longer than the ~11s each cycle has no flow read (end of one full read to the start of the next)
-const float FOLLOW_FAST_RISE_LEAD = 3.0;             // On a fast rise the FSP goes this far ABOVE the flow (C), limited by the ceiling. Bounds the jump when max_flow_overshoot (up to 20C) or floor_allowance is large
-const unsigned long PAUSED_READ_INTERVAL_MS = 1000;  // Gap between the reads made while the read cycle is paused after a write (alternates compressor frequency / flow)
-const int FLOW_HISTORY = 10;                         // Readings kept, enough to cover FOLLOW_FAST_RISE_MS at the fastest read rate
-float FlowHistory[FLOW_HISTORY] = { 0 };
-unsigned long FlowHistoryMs[FLOW_HISTORY] = { 0 };
-uint8_t FlowHistoryCount = 0;
-uint8_t FlowHistoryPos = 0;
+uint8_t FollowLowReads = 0;  // Consecutive reads at or below FOLLOW_STEP_DOWN_ERR (persistence before a downward write)
 
 int lastResetDay = -1;
 const int OAT_Window_Size = 300;
@@ -457,13 +444,7 @@ void dhw_flow_follower(void);
 void post_dhw_flow_follower(void);
 void ReleaseFlowFollowing(void);
 void LearnFloor(void);
-void HeatingFlowFollower(bool FullRead);
-bool HeatingFollowAllowed(void);
-bool ControlOnZone1Flow(void);
-bool NewFlowReading(void);
-void RecordFlowReading(float flow);
-bool FlowRisingFast(float flow);
-void PausedFlowRead(void);
+void HeatingFlowFollower(void);
 void LoadFloorTable(void);
 void SaveFloorTable(void);
 int EffectiveFloorHz(float oat);
@@ -1133,19 +1114,15 @@ void loop() {
   }
   shortcycleprotectionexit = false;  // Consumed above, or there was no lockout to exit (Active Control off / 992 with no lockout must not touch Server Control Mode)
 
-  // -- Anti-Stop Flow Following on every new flow reading (heating, raise only) -- //
-  if (HeatPump.Status.HasAnsweredDips && NewFlowReading()) {
-    RecordFlowReading(ControlFlowTemperature());
-    HeatingFlowFollower(false);
-  }
-
   // -- Flow Temperature Overshoot Hysterisis -- //
   // Only while the outdoor unit is running (the FTC's +2.0C stop rule is what this protects against), after the first full read cycle, and never from a zero flow setpoint.
   // With a setpoint of 0 any flow temperature looks like a huge overshoot, and stepping up from 0 only writes a meaningless 0.5C / 1.0C setpoint to the FTC.
   // Not during the post DHW letdown: its setpoint sits below the flow on purpose, and this block would step it back up against the letdown.
   if (HeatPump.Status.HasAnsweredDips && HeatPump.Status.CompressorFrequency > 0 && HeatPump.Status.Zone1FlowTemperatureSetpoint > 0 && (HeatPump.Status.SystemOperationMode == 2 || HeatPump.Status.SystemOperationMode == 3) && unitSettings.shortcycleprotectionenabled && !PostDHWTimer) {
     if (HeatPump.Status.HeatCool == 0 && HeatPump.Status.HeatingControlModeZ1 == 1) {  // Heating and Fixed Flow
-      // Handled by HeatingFlowFollower() (absolute target, floor aware): raised on any new flow reading (above), lowered only once per completed FTC read
+      // HeatingFlowFollower() runs once per completed FTC read (HeatPumpQueryStateEngine), which is too slow when the flow rises quickly (#91).
+      // So also call it here on each new higher flow temperature. Not on every loop pass: it counts its calls before lowering the setpoint
+      if ((ControlFlowTemperature() - HeatPump.Status.Zone1FlowTemperatureSetpoint > FOLLOW_STEP_DOWN_ERR + 0.05f) && (FlowTemp_Last < ControlFlowTemperature())) { HeatingFlowFollower(); }
     } else if (HeatPump.Status.HeatCool == 1 && HeatPump.Status.HeatingControlModeZ1 == HEATING_CONTROL_MODE_COOL_FLOW_TEMP) {  // Cooling and Fixed Flow
       if ((ControlFlowTemperature() - HeatPump.Status.Zone1FlowTemperatureSetpoint < -1.0) && (FlowTemp_Last > ControlFlowTemperature())) {
         // On entry of a new high flow temperature
@@ -1427,7 +1404,6 @@ void HeatPumpQueryStateEngine(void) {
       //DEBUG_PRINTLN("A2W Status State Machine");
       HeatPump.StatusStateMachine();  // Full Read trigged by CurrentMessage
     }
-    PausedFlowRead();  // Keep the flow temperature fresh while the read cycle is paused after a write
     // Call Once Full Update is complete
     if (HeatPump.UpdateComplete()) {
       DEBUG_PRINTLN(F("A2W Update Complete"));
@@ -1443,8 +1419,8 @@ void HeatPumpQueryStateEngine(void) {
           CalculateCompCurve();
         }
       } else {
-        LearnFloor();               // Once per completed read: fresh frequency / OAT / mode
-        HeatingFlowFollower(true);  // Anti-Stop flow following (heating, fixed flow) works on fresh flow + FSP values
+        LearnFloor();           // Once per completed read: fresh frequency / OAT / mode
+        HeatingFlowFollower();  // Anti-Stop flow following (heating, fixed flow) works on fresh flow + FSP values
         HeatPump.SVCUpdateComplete();
         HeatPump.StatusSVCMachine();  // Call service codes
         if (primaryMQTTok || secondaryMQTTok) {
@@ -3292,49 +3268,10 @@ void LearnFloor(void) {
 // With a Mixing Tank (SW2-6) on a single zone system the FTC controls on the Zone 1 flow sensor, downstream of the tank, not the heater output.
 // Falls back to the heater output if the Zone 1 flow reading is not available (0). No Mixing Tank, or 2 Zone: heater output as before.
 float ControlFlowTemperature(void) {
-  return ControlOnZone1Flow() ? HeatPump.Status.Zone1FlowTemperature : HeatPump.Status.HeaterOutputFlowTemperature;
-}
-
-bool ControlOnZone1Flow(void) {
-  return (HeatPump.Status.HasMixingTank && !HeatPump.Status.Has2Zone && HeatPump.Status.Zone1FlowTemperature > 0);
-}
-
-// True once for each new reading of the temperature ControlFlowTemperature() returns (also when the value has not changed)
-bool NewFlowReading(void) {
-  static uint16_t LastCount = 0;
-  uint16_t Count = ControlOnZone1Flow() ? HeatPump.Status.Zone1FlowReadCount : HeatPump.Status.FlowReadCount;
-  if (Count == LastCount) { return false; }
-  LastCount = Count;
-  return true;
-}
-
-void RecordFlowReading(float flow) {
-  FlowHistory[FlowHistoryPos] = flow;
-  FlowHistoryMs[FlowHistoryPos] = millis();
-  FlowHistoryPos = (FlowHistoryPos + 1) % FLOW_HISTORY;
-  if (FlowHistoryCount < FLOW_HISTORY) { FlowHistoryCount++; }
-}
-
-// Flow is FOLLOW_FAST_RISE or more above any reading of the last FOLLOW_FAST_RISE_MS. Measured over time, not between two readings: in parts of the
-// cycle they are only 1.6s apart, where even a very fast rise shows as a single 0.5C step.
-bool FlowRisingFast(float flow) {
-  for (int i = 0; i < FlowHistoryCount; i++) {
-    if (millis() - FlowHistoryMs[i] <= FOLLOW_FAST_RISE_MS && flow - FlowHistory[i] >= FOLLOW_FAST_RISE - 0.05f) { return true; }
+  if (HeatPump.Status.HasMixingTank && !HeatPump.Status.Has2Zone && HeatPump.Status.Zone1FlowTemperature > 0) {
+    return HeatPump.Status.Zone1FlowTemperature;
   }
-  return false;
-}
-
-// A write in the middle of a full read pauses the read cycle for 10s (so the FTC can process it before the setpoints are read back). The flow temperature can
-// cross the whole stop band in that time, so while anti-stop following could be needed keep reading just the compressor frequency (0x04) and the flow (0x0C / 0x0D).
-void PausedFlowRead(void) {
-  static unsigned long LastReadMs = 0;
-  static bool ReadFlowNext = true;
-  if (!PostWriteTrigger || !HeatPump.PauseStateMachine || cmd_queue_length > 0 || WriteInProgress) { return; }  // Only in the pause, never on top of a write
-  if (!HeatingFollowAllowed()) { return; }
-  if (millis() - postwrpreviousMillis < PAUSED_READ_INTERVAL_MS || millis() - LastReadMs < PAUSED_READ_INTERVAL_MS) { return; }
-  LastReadMs = millis();
-  HeatPump.SingleRead(!ReadFlowNext ? 0x04 : (ControlOnZone1Flow() ? 0x0D : 0x0C));
-  ReadFlowNext = !ReadFlowNext;
+  return HeatPump.Status.HeaterOutputFlowTemperature;
 }
 
 // Room temperature + setpoint used by the floor-run stop, from the same source as Room Influence
@@ -3349,35 +3286,23 @@ bool GetZ1Room(float& room, float& setpoint) {
   return (room > 0 && setpoint > 0);  // Not saved, 0 until supplied after a reboot
 }
 
-// Conditions for Anti-Stop flow following in heating
-bool HeatingFollowAllowed(void) {
-  return HeatPump.Status.HasAnsweredDips && HeatPump.Status.CompressorFrequency > 0 && HeatPump.Status.Zone1FlowTemperatureSetpoint > 0
-         && (HeatPump.Status.SystemOperationMode == 2 || HeatPump.Status.SystemOperationMode == 3)
-         && HeatPump.Status.HeatCool == 0 && HeatPump.Status.HeatingControlModeZ1 == 1
-         && unitSettings.shortcycleprotectionenabled && !PostDHWTimer;
-}
-
-// Anti-Stop flow following for Zone 1, heating, fixed flow. Called:
-//   - FullRead = true, once per completed FTC read (after LearnFloor): raises, lowers and ends floor runs
-//   - FullRead = false, on every new flow reading (8 per full read): only ever raises. Once per full read (30s) is too slow when the flow rises quickly (#91)
+// Anti-Stop flow following for Zone 1, heating, fixed flow. Called once per completed FTC read (after LearnFloor), and from loop() on each new higher flow temperature.
 // Writes an absolute FSP target (flow - FOLLOW_MARGIN) between the base (curve, or the user's FSP when the curve is off) and a ceiling:
 //   - not at floor: base + max_flow_overshoot (as 7.1.2), so the FTC is still pushed to reduce frequency
 //   - at the learned floor with floor_allowance > max_flow_overshoot: base + floor_allowance (max FlowTempMax), so the flow can reach
 //     the emitter balance point instead of being stopped by the +2.0C rule
 //   - left the floor mid-run: the ceiling never pulls the FSP down (that alone would stop the outdoor unit), it only stops further rises
-// Fast rise with the flow above the FSP: flow + FOLLOW_FAST_RISE_LEAD, limited by the same ceiling. Flow - FOLLOW_MARGIN would already be out of date when the
-// FTC gets it, and each write delays the next one. The normal follow down brings it back once the rise is over.
 // Flow_Inc_Count keeps its 7.1.2 meaning for the rest of the code: > 0 while following (blocks CalculateCompCurve writes,
 // ReleaseFlowFollowing at the compressor stop hands back to the base).
-void HeatingFlowFollower(bool FullRead) {
-  if (!HeatingFollowAllowed()) {
+void HeatingFlowFollower(void) {
+  bool gate = HeatPump.Status.HasAnsweredDips && HeatPump.Status.CompressorFrequency > 0 && HeatPump.Status.Zone1FlowTemperatureSetpoint > 0
+              && (HeatPump.Status.SystemOperationMode == 2 || HeatPump.Status.SystemOperationMode == 3)
+              && HeatPump.Status.HeatCool == 0 && HeatPump.Status.HeatingControlModeZ1 == 1
+              && unitSettings.shortcycleprotectionenabled && !PostDHWTimer;
+  if (!gate) {
     FollowLowReads = 0;
-    FollowHighReads = 0;
     return;
   }
-  // The operation mode is only read once per cycle, so when Hot Water starts it can still say Heating while the flow climbs. The 3 way valve is read 4 times
-  bool hotWaterStarting = (HeatPump.Status.DHWActive == 1 || HeatPump.Status.ThreeWayValve == 1);
-  if (!FullRead && hotWaterStarting) { return; }
   if (cmd_queue_length > 0 || WriteInProgress) { return; }  // Never stack writes or work from a setpoint the FTC has not acknowledged
 
   static float FollowBase = 0;  // FSP following started from (as 7.1.2: offsets and the overshoot cap are counted from here)
@@ -3396,21 +3321,9 @@ void HeatingFlowFollower(bool FullRead) {
   }
   float err = flow - fsp;
   bool floorMode = (unitSettings.floor_allowance > unitSettings.max_flow_overshoot);
-  bool risingFast = FlowRisingFast(flow);
-  bool jump = (risingFast && err > 0.05f && !hotWaterStarting);  // Fast rise, already above the FSP
-
-  if (!FullRead) {  // Between full reads: only to raise
-    if (FloorRunEnded) { return; }
-    if (err < FOLLOW_STEP_UP_ERR - 0.05f) {
-      FollowHighReads = 0;
-    } else if (FollowHighReads < 2) {
-      FollowHighReads++;
-    }
-    if (!jump && err < FOLLOW_URGENT_ERR - 0.05f && FollowHighReads < 2) { return; }  // A single reading can be the sensor flickering between two 0.5C steps
-  }
 
   // Floor run ends once the room is satisfied: drop back to the base, the FTC stops on its +2.0C rule. Latched until the next start
-  if (FullRead && floorMode && AtFloorNow && !FloorRunEnded) {
+  if (floorMode && AtFloorNow && !FloorRunEnded) {
     float room, roomsp;
     if (GetZ1Room(room, roomsp) && room >= roomsp + unitSettings.room_stop_hyst) {
       FloorRunEnded = true;
@@ -3433,17 +3346,28 @@ void HeatingFlowFollower(bool FullRead) {
     ceiling = fsp;  // Left the floor with the FSP above the normal cap: hold, do not pull it down
   }
 
+  // Fast rise (compressor start, or the water flow rate drops): 1.0C in one reading, or a second 0.5C step within 10s. Only true when called from loop(),
+  // which updates FlowTemp_Last after the call
+  static float RiseFlow = 0;
+  static unsigned long RiseMs = 0;
+  bool fastRise = false;
+  if (flow > FlowTemp_Last) {
+    fastRise = (flow - FlowTemp_Last >= 0.95f) || (flow > RiseFlow && millis() - RiseMs < 10000);
+    RiseFlow = flow;
+    RiseMs = millis();
+  }
+
   // Target
   float target = fsp;
   if (FloorRunEnded) {
     target = base;
-  } else if (jump) {  // Fast rise: no time for steps
-    target = flow + FOLLOW_FAST_RISE_LEAD;
+  } else if (fastRise) {  // No time for steps: go above the flow
+    target = flow + FOLLOW_FAST_LEAD;
     FollowLowReads = 0;
   } else if (err >= FOLLOW_STEP_UP_ERR - 0.05f) {  // Approaching the +2.0C stop: follow up
     target = flow - FOLLOW_MARGIN;
     FollowLowReads = 0;
-  } else if (err <= FOLLOW_STEP_DOWN_ERR + 0.05f && fsp > FollowBase + 0.05f && !risingFast) {  // Flow eased: follow down before it reaches the FSP (2 reads, writes are disruptive)
+  } else if (err <= FOLLOW_STEP_DOWN_ERR + 0.05f && fsp > FollowBase + 0.05f) {  // Flow eased: follow down before it reaches the FSP (2 reads, writes are disruptive)
     if (++FollowLowReads >= 2) {
       target = flow - FOLLOW_MARGIN;
       FollowLowReads = 0;
@@ -3458,14 +3382,12 @@ void HeatingFlowFollower(bool FullRead) {
     target = FollowBase;  // Never below where following started / the curve (a curve rise mid-run is applied here)
   }
   target = roundToOneDecimal(target);
-  if (!FullRead && target < fsp) { return; }  // Never lower between full reads (the ceiling can be below the FSP)
 
   if (fabsf(target - fsp) >= 0.25f) {
     HeatPump.SetFlowSetpoint(target, HeatPump.Status.HeatingControlModeZ1, ZONE1);  // Need to avoid overwriting by onboard weather curve..
     write_thermostats();
     HeatPump.Status.Zone1FlowTemperatureSetpoint = target;  // Optimistic, the FTC is slow to report it back
     fsp = target;
-    FollowHighReads = 0;
   }
 
   FollowOffset = fsp - FollowBase;

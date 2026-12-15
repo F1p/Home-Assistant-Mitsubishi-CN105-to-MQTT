@@ -522,7 +522,6 @@ void ECODANDECODER::Process0x0C(uint8_t *Buffer, EcodanStatus *Status) {
   Status->HeaterDeltaT = fWaterHeatingFeed - fWaterHeatingReturn;  // Flow - Return Temp
   Status->HotWaterTemperature = fHotWater;                         // THW5
   Status->HotWaterTemperatureTHW5A = fHotWaterTHW5A;               // THW5A
-  Status->FlowReadCount++;                                         // New reading
 }
 
 void ECODANDECODER::Process0x0D(uint8_t *Buffer, EcodanStatus *Status) {
@@ -541,7 +540,6 @@ void ECODANDECODER::Process0x0D(uint8_t *Buffer, EcodanStatus *Status) {
   Status->Zone1ReturnTemperature = Zone1ReturnTemperature;
   Status->Zone2FlowTemperature = Zone2FlowTemperature;
   Status->Zone2ReturnTemperature = Zone2ReturnTemperature;
-  Status->Zone1FlowReadCount++;  // New reading
 }
 
 void ECODANDECODER::Process0x0E(uint8_t *Buffer, EcodanStatus *Status) {
