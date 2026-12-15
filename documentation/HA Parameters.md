@@ -80,7 +80,7 @@ data:
 
 ## 1. Anti-stop flow following (heating)
 
-**When it runs.** Once each time a full read of the FTC completes, while all of these are true:
+**When it runs.** The setpoint can be raised on every new flow temperature reading (about 8 in each 30 second read of the FTC), and is only lowered once a full read completes. This happens while all of these are true:
 * Short Cycle Protection is on
 * The compressor is running in space heating, and Zone 1 is in Heating Flow mode
 * The Zone 1 flow setpoint is above 0
@@ -93,11 +93,16 @@ data:
 
 | Flow temperature minus flow setpoint | Action |
 |-------|------------------|
+| Above 0C, and the flow has risen 1.0C or more within 15 seconds (fast rise) | **Jump**: setpoint = flow + 3.0C, limited to the ceiling |
 | 1.5C or more (getting close to the 2.0C stop) | **Raise**: setpoint = flow - 1.0C |
 | Between 0.5C and 1.5C | **Hold**, no change |
 | 0.5C or less, on **two reads in a row**, and the setpoint is above the starting point | **Lower**: setpoint = flow - 1.0C |
 
 * The new setpoint is an absolute value, so it can move more than 0.5C in one write
+* Between full reads, a raise waits for a second reading in a row of 1.5C or more, so a sensor flickering between two 0.5C steps does not cause a write. At 2.0C or more, or on a fast rise, it does not wait
+* A fast rise can happen just after the compressor starts, or if the water flow rate drops. The flow can then pass the 2.0C limit within seconds, which is too quick to follow in steps. The setpoint comes back down in the normal way afterwards
+* A write to the FTC pauses the normal reads for 10 seconds. The flow temperature and compressor frequency are still read during that pause
+* With a Mixing Tank the Zone 1 flow temperature is used, which is only read once in each full read, so the response there is slower
 * The setpoint is never lowered below the starting point, and never raised above the starting point + Max Flow Overshoot (or the floor ceiling, see below)
 * A new setpoint is only written if it differs from the current one by 0.25C or more, because each write to the FTC is disruptive. The two-read wait before lowering is for the same reason
 * While following is active, the Onboard Compensation Curve keeps calculating every 5 minutes but does not write its value to the FTC

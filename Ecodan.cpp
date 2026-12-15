@@ -205,6 +205,31 @@ void ECODAN::StatusStateMachine(void) {
 }
 
 
+// Sends one read outside the main read cycle, without moving its position. Used while the cycle is paused after a write
+void ECODAN::SingleRead(uint8_t Command) {
+  uint8_t Buffer[COMMANDSIZE];
+  uint8_t CommandSize;
+  uint8_t i;
+
+  printCurrentTime();
+  DEBUG_PRINT(F("[Bridge > FTC] "));
+  ECODANDECODER::CreateBlankTxMessage(GET_REQUEST, 0x10);
+  ECODANDECODER::SetPayloadByte(Command, 0);
+
+  CommandSize = ECODANDECODER::PrepareTxCommand(Buffer);
+  DeviceStream->write(Buffer, CommandSize);
+  lastmsgdispatchedMillis = millis();
+  DeviceStream->flush();
+
+  for (i = 0; i < CommandSize; i++) {
+    if (Buffer[i] < 0x10) DEBUG_PRINT(F("0"));
+    DEBUG_PRINT(String(Buffer[i], HEX));
+    DEBUG_PRINT(F(", "));
+  }
+  DEBUG_PRINTLN();
+}
+
+
 
 
 void ECODAN::WriteStateMachine(void) {

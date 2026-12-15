@@ -15,6 +15,7 @@ public:
   void TriggerStatusStateMachine(void);
   void StopStateMachine(void);
   void StatusStateMachine(void);
+  void SingleRead(uint8_t Command);
   void StatusSVCMachine(void);
   void TriggerSVCStateMachine(void);
   void StopSVCStateMachine(void);

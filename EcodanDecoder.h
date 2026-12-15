@@ -194,10 +194,12 @@ typedef struct _EcodanStatus {
   //From Message 0x0C
   float HeaterOutputFlowTemperature, HeaterReturnFlowTemperature, HeaterDeltaT;
   float HotWaterTemperature, HotWaterTemperatureTHW5A;
+  uint16_t FlowReadCount;  // +1 on every 0x0C reply, so a new reading can be told apart from an unchanged one
 
   //From Message 0x0D
   float Zone1FlowTemperature, Zone1ReturnTemperature;
   float Zone2FlowTemperature, Zone2ReturnTemperature;
+  uint16_t Zone1FlowReadCount;  // +1 on every 0x0D reply
 
   //From Message 0x0E
   float ExternalBoilerFlowTemperature, ExternalBoilerReturnTemperature;
