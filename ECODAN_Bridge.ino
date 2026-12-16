@@ -425,7 +425,7 @@ void SaveDHWBoostState(void);
 void RestoreDHWBoostState(void);
 void RestoreServerControlMode(void);
 void ExitServerControlMode(void);
-const char *SystemOperationModeText(void);
+const char* SystemOperationModeText(void);
 void Zone1Report(void);
 void Zone2Report(void);
 void HotWaterReport(void);
@@ -2065,7 +2065,7 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
 
 // System Operation Mode as published to HA, with the defrost override applied.
 // Shared by every report a climate entity reads, so all agree on the same value.
-const char *SystemOperationModeText(void) {
+const char* SystemOperationModeText(void) {
   if (HeatPump.Status.Defrost == 2) {
     return "Defrosting";
   }
@@ -2091,8 +2091,8 @@ void Zone1Report(void) {
   doc[F("ReturnTemp")] = HeatPump.Status.Zone1ReturnTemperature;
   doc[F("InputType")] = ThermostatString[HeatPump.Status.ThermostatZ1];
   doc[F("SystemOperationMode")] = SystemOperationModeString[HeatPump.Status.SystemOperationMode];  // For Zone 1 climate entities: the mode the FTC is running, not overridden by defrost (#88)
-  doc[F("Defrost")] = DefrostModeString[HeatPump.Status.Defrost];  // Defrosting is shown only on the climate entity that was operating
-  doc[F("SystemPower")] = SystemPowerModeString[HeatPump.Status.SystemPowerMode];  // Standby shows the climate action as Off
+  doc[F("Defrost")] = DefrostModeString[HeatPump.Status.Defrost];                                  // Defrosting is shown only on the climate entity that was operating
+  doc[F("SystemPower")] = SystemPowerModeString[HeatPump.Status.SystemPowerMode];                  // Standby shows the climate action as Off
   doc[F("OpMode")] = HPControlModeString[HeatPump.Status.HeatCool];
   doc[F("HB_ID")] = Heart_Value;
 
@@ -2117,8 +2117,8 @@ void Zone2Report(void) {
   doc[F("ReturnTemp")] = HeatPump.Status.Zone2ReturnTemperature;
   doc[F("InputType")] = ThermostatString[HeatPump.Status.ThermostatZ2];
   doc[F("SystemOperationMode")] = SystemOperationModeString[HeatPump.Status.SystemOperationMode];  // For Zone 2 climate entities: the mode the FTC is running, not overridden by defrost (#88)
-  doc[F("Defrost")] = DefrostModeString[HeatPump.Status.Defrost];  // Defrosting is shown only on the climate entity that was operating
-  doc[F("SystemPower")] = SystemPowerModeString[HeatPump.Status.SystemPowerMode];  // Standby shows the climate action as Off
+  doc[F("Defrost")] = DefrostModeString[HeatPump.Status.Defrost];                                  // Defrosting is shown only on the climate entity that was operating
+  doc[F("SystemPower")] = SystemPowerModeString[HeatPump.Status.SystemPowerMode];                  // Standby shows the climate action as Off
   doc[F("OpMode")] = HPControlModeString[HeatPump.Status.HeatCool];
   doc[F("HB_ID")] = Heart_Value;
 
@@ -2143,8 +2143,8 @@ void HotWaterReport(void) {
   doc[F("HotWaterMaxTDrop")] = HeatPump.Status.HotWaterMaximumTempDrop;
   doc[F("HotWaterPhase")] = DHWPhaseString[HeatPump.Status.DHWHeatSourcePhase];
   doc[F("SystemOperationMode")] = SystemOperationModeString[HeatPump.Status.SystemOperationMode];  // For the DHW climate entity: the mode the FTC is running, not overridden by defrost (#88)
-  doc[F("Defrost")] = DefrostModeString[HeatPump.Status.Defrost];  // Defrosting is shown only on the climate entity that was operating
-  doc[F("SystemPower")] = SystemPowerModeString[HeatPump.Status.SystemPowerMode];  // Standby shows the climate action as Off
+  doc[F("Defrost")] = DefrostModeString[HeatPump.Status.Defrost];                                  // Defrosting is shown only on the climate entity that was operating
+  doc[F("SystemPower")] = SystemPowerModeString[HeatPump.Status.SystemPowerMode];                  // Standby shows the climate action as Off
   doc[F("HB_ID")] = Heart_Value;
 
   serializeJson(doc, Buffer);
@@ -2246,11 +2246,11 @@ void SystemReport(void) {
 
   if (HeatPump.Status.ImmersionActive == 1 || HeatPump.Status.Booster1Active == 1 || HeatPump.Status.Booster2Active == 1) {  // Account for Immersion or Booster Instead of HP
     Non_HP_Mode = true;
-    if (CompressorFrequency == 0) {                                                // Heater-only running (no compressor): the estimate above is only standby draw, and an immersion is not seen by the primary loop deltaT
-      if (!MeteredInput && HeatPump.Status.InputPower > 0) { EstInputPower = HeatPump.Status.InputPower; }                    // Uses Booster/Immersion Size in MRC (kW only, not with a meter fitted)
+    if (CompressorFrequency == 0) {                                                                                            // Heater-only running (no compressor): the estimate above is only standby draw, and an immersion is not seen by the primary loop deltaT
+      if (!MeteredInput && HeatPump.Status.InputPower > 0) { EstInputPower = HeatPump.Status.InputPower; }                     // Uses Booster/Immersion Size in MRC (kW only, not with a meter fitted)
       if (!MeteredOutput && HeatPump.Status.OutputPower > 0) { OutputPower = HeatOutputPower = HeatPump.Status.OutputPower; }  // Resistive heater: output follows the FTC reported heater power (kW only)
-    } else {                                                                       // Compressor running with Booster assist
-      if (EstInputPower == 0 && !MeteredInput) { EstInputPower = HeatPump.Status.InputPower; }                                // Uses Booster/Immersion Size in MRC (kW only)
+    } else {                                                                                                                   // Compressor running with Booster assist
+      if (EstInputPower == 0 && !MeteredInput) { EstInputPower = HeatPump.Status.InputPower; }                                 // Uses Booster/Immersion Size in MRC (kW only)
       if (OutputPower == 0 && !MeteredOutput) { OutputPower = HeatOutputPower = HeatPump.Status.OutputPower; }                 // (kW only)
     }
   }
@@ -2777,7 +2777,8 @@ void ConfigurationReport(void) {
   if (HeatPump.SVCPopulated || HeatPump.Status.Fan2RPM != 0) { doc[F("Fan2RPM")] = HeatPump.Status.Fan2RPM; }
   if (HeatPump.SVCPopulated || HeatPump.Status.LEVA != 0) { doc[F("LEVA")] = HeatPump.Status.LEVA; }
   if (HeatPump.SVCPopulated || HeatPump.Status.LEVB != 0) { doc[F("LEVB")] = HeatPump.Status.LEVB; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.HasR290DualComp) { doc[F("LEVC")] = HeatPump.Status.LEVC; }  // Only Applies to multi-compressor units e.g. R290
+  if (HeatPump.SVCPopulated || HeatPump.Status.HasR290DualComp) { doc[F("LEVC")] = HeatPump.Status.LEVC; }                  // Only Applies to multi-compressor units e.g. R290
+  if (HeatPump.SVCPopulated || HeatPump.Status.HasR290DualComp) { doc[F("R290FixedRun")] = HeatPump.Status.Contactor52C; }  // Only Applies to multi-compressor units e.g. R290
   if (HeatPump.SVCPopulated || HeatPump.Status.TH33 != 0) { doc[F("TH33")] = HeatPump.Status.TH33; }
 
   doc[F("HB_ID")] = Heart_Value;

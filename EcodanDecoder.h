@@ -257,8 +257,11 @@ typedef struct _EcodanStatus {
   float DeliveredHotWaterEnergy;
 
   //From Message 0xa3
-  int16_t Fan1RPM, Fan2RPM, LEVA, LEVB, LEVC, LiquidTemp, TH4Discharge, CompOpTimes, Subcool, TH8HeatSink, TH6Pipe, TH32Pipe, TH32, TH33, TH34, Superheat, ServiceCodeReply;
+  //From Message 0xa3
+  int16_t Fan1RPM, Fan2RPM, LEVA, LEVB, LEVC, LiquidTemp, TH4Discharge, CompOpTimes, Subcool, TH8HeatSink, TH6Pipe, TH32Pipe, TH32, TH34, TH33, Superheat, ServiceCodeReply;
   uint8_t LastServiceCodeNumber, OutdoorUnitCapacity;
+  uint8_t ActuatorState1, ActuatorState2; 
+  bool Contactor52C;
   char OutdoorFirmware[6];
 
   //From Message 0xc9
