@@ -82,7 +82,7 @@
 
 #endif  // ESP8266 || ESP32
 
-String FirmwareVersion = "7.1.4";
+String FirmwareVersion = "7.1.5";
 String LatestFirmwareVersion;
 
 // Language for OTA Check
@@ -2778,7 +2778,7 @@ void ConfigurationReport(void) {
   if (HeatPump.SVCPopulated || HeatPump.Status.LEVA != 0) { doc[F("LEVA")] = HeatPump.Status.LEVA; }
   if (HeatPump.SVCPopulated || HeatPump.Status.LEVB != 0) { doc[F("LEVB")] = HeatPump.Status.LEVB; }
   if (HeatPump.SVCPopulated || HeatPump.Status.HasR290DualComp) { doc[F("LEVC")] = HeatPump.Status.LEVC; }                  // Only Applies to multi-compressor units e.g. R290
-  if (HeatPump.SVCPopulated || HeatPump.Status.HasR290DualComp) { doc[F("R290FixedRun")] = HeatPump.Status.Contactor52C; }  // Only Applies to multi-compressor units e.g. R290
+  //if (HeatPump.SVCPopulated || HeatPump.Status.HasR290DualComp) { doc[F("R290FixedRun")] = HeatPump.Status.Contactor52C; }  // Only Applies to multi-compressor units e.g. R290
   if (HeatPump.SVCPopulated || HeatPump.Status.TH33 != 0) { doc[F("TH33")] = HeatPump.Status.TH33; }
 
   doc[F("HB_ID")] = Heart_Value;
