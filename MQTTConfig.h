@@ -51,6 +51,7 @@ String MQTT_COMMAND_SYSTEM_GLYCOL = MQTT_COMMAND_SYSTEM + "/Glycol";
 String MQTT_COMMAND_SYSTEM_SERVICE = MQTT_COMMAND_SYSTEM + "/Svc";
 String MQTT_COMMAND_SYSTEM_COMPCURVE = MQTT_COMMAND_SYSTEM + "/CompCurve";
 String MQTT_COMMAND_SYSTEM_ACTV_CTRL = MQTT_COMMAND_SYSTEM + "/ActiveControl";
+String MQTT_COMMAND_SYSTEM_COMPCAPLIMIT = MQTT_COMMAND_SYSTEM + "/CompCapLimit";
 String MQTT_COMMAND_SYSTEM_WEBPASS = MQTT_COMMAND_SYSTEM + "/WebPassword";
 
 String MQTTCommandZone1FlowSetpoint = MQTT_COMMAND_ZONE1_FLOW_SETPOINT;
@@ -79,6 +80,7 @@ String MQTTCommandSystemGlycol = MQTT_COMMAND_SYSTEM_GLYCOL;
 String MQTTCommandSystemService = MQTT_COMMAND_SYSTEM_SERVICE;
 String MQTTCommandSystemCompCurve = MQTT_COMMAND_SYSTEM_COMPCURVE;
 String MQTTCommandSystemActvCtrl = MQTT_COMMAND_SYSTEM_ACTV_CTRL;
+String MQTTCommandSystemCompCapLimit = MQTT_COMMAND_SYSTEM_COMPCAPLIMIT;
 String MQTTCommandSystemWebPass = MQTT_COMMAND_SYSTEM_WEBPASS;
 String MQTTCommandAC = MQTT_COMMAND_AC;
 
@@ -136,6 +138,7 @@ String MQTT_2_COMMAND_SYSTEM_GLYCOL = MQTT_2_COMMAND_SYSTEM + "/Glycol";
 String MQTT_2_COMMAND_SYSTEM_SERVICE = MQTT_2_COMMAND_SYSTEM + "/Svc";
 String MQTT_2_COMMAND_SYSTEM_COMPCURVE = MQTT_2_COMMAND_SYSTEM + "/CompCurve";
 String MQTT_2_COMMAND_SYSTEM_ACTV_CTRL = MQTT_2_COMMAND_SYSTEM + "/ActiveControl";
+String MQTT_2_COMMAND_SYSTEM_COMPCAPLIMIT = MQTT_2_COMMAND_SYSTEM + "/CompCapLimit";
 String MQTT_2_COMMAND_SYSTEM_WEBPASS = MQTT_2_COMMAND_SYSTEM + "/WebPassword";
 
 String MQTTCommand2Zone1FlowSetpoint = MQTT_2_COMMAND_ZONE1_FLOW_SETPOINT;
@@ -164,6 +167,7 @@ String MQTTCommand2SystemGlycol = MQTT_2_COMMAND_SYSTEM_GLYCOL;
 String MQTTCommand2SystemService = MQTT_2_COMMAND_SYSTEM_SERVICE;
 String MQTTCommand2SystemCompCurve = MQTT_2_COMMAND_SYSTEM_COMPCURVE;
 String MQTTCommand2SystemActvCtrl = MQTT_2_COMMAND_SYSTEM_ACTV_CTRL;
+String MQTTCommand2SystemCompCapLimit = MQTT_2_COMMAND_SYSTEM_COMPCAPLIMIT;
 String MQTTCommand2SystemWebPass = MQTT_2_COMMAND_SYSTEM_WEBPASS;
 String MQTTCommand2AC = MQTT_2_COMMAND_AC;
 
@@ -457,6 +461,7 @@ void readSettingsFromConfig() {
     MQTT_COMMAND_SYSTEM_SERVICE = MQTT_COMMAND_SYSTEM + "/Svc";
     MQTT_COMMAND_SYSTEM_COMPCURVE = MQTT_COMMAND_SYSTEM + "/CompCurve";
     MQTT_COMMAND_SYSTEM_ACTV_CTRL = MQTT_COMMAND_SYSTEM + "/ActiveControl";
+    MQTT_COMMAND_SYSTEM_COMPCAPLIMIT = MQTT_COMMAND_SYSTEM + "/CompCapLimit";
     MQTT_COMMAND_SYSTEM_WEBPASS = MQTT_COMMAND_SYSTEM + "/WebPassword";
 
     MQTTCommandZone1FlowSetpoint = MQTT_COMMAND_ZONE1_FLOW_SETPOINT;
@@ -485,6 +490,7 @@ void readSettingsFromConfig() {
     MQTTCommandSystemService = MQTT_COMMAND_SYSTEM_SERVICE;
     MQTTCommandSystemCompCurve = MQTT_COMMAND_SYSTEM_COMPCURVE;
     MQTTCommandSystemActvCtrl = MQTT_COMMAND_SYSTEM_ACTV_CTRL;
+    MQTTCommandSystemCompCapLimit = MQTT_COMMAND_SYSTEM_COMPCAPLIMIT;
     MQTTCommandSystemWebPass = MQTT_COMMAND_SYSTEM_WEBPASS;
     MQTTCommandAC = MQTT_COMMAND_AC;
   }
@@ -881,6 +887,33 @@ void readSettingsFromConfig() {
         MQTT_DISCOVERY_TOPIC = String(MQTT_DISCOVERY_TOPICS[8]);
       }
 
+      // Number (Compressor Capacity Limit %)
+      if (i == 130) {
+        Config["cmd_t"] = BASETOPIC + String(MQTT_TOPIC[36]);
+        Config["stat_t"] = BASETOPIC + String(MQTT_TOPIC[2]);
+        Config["val_tpl"] = "{{ value_json.CompressorLimit }}";
+        Config["unit_of_meas"] = "%";
+        Config["min"] = 0;  // 0% = compressor stopped. Has to be in range as the FTC can report it, and HA rejects a state outside min/max
+        Config["max"] = 100;
+        Config["step"] = 10;
+        Config["mode"] = "box";  // Not a slider, so a stray drag cannot stop the compressor
+        Config["icon"] = "mdi:speedometer";
+        MQTT_DISCOVERY_TOPIC = String(MQTT_DISCOVERY_TOPICS[7]);
+      }
+
+      // Sensors (Water Pump 1 Power & Status), both decoded from PumpPwr
+      if (i >= 131 && i < 133) {
+        Config["stat_t"] = BASETOPIC + String(MQTT_TOPIC[2]);
+        Config["val_tpl"] = String(MQTT_PUMP_VALUE_TEMPLATE[i - 131]);
+        if (i == 131) {
+          Config["unit_of_meas"] = "W";
+          Config["dev_cla"] = String(MQTT_DEVICE_CLASS[3]);
+          Config["stat_cla"] = "measurement";
+        }
+        Config["icon"] = "mdi:pump";
+        MQTT_DISCOVERY_TOPIC = String(MQTT_DISCOVERY_TOPICS[0]);
+      }
+
       // Add Availability Topics
       if (i >= 107) {
         if (i >= 115 && i < 120) {  // Server Control Mode Interlocks
@@ -897,6 +930,11 @@ void readSettingsFromConfig() {
         } else if (i == 125) {  // Interlock Zone2 Mode with Complex 2 Zone only
           Config["avty"]["t"] = BASETOPIC + String(MQTT_TOPIC[9]);
           Config["avty"]["val_tpl"] = String(MQTT_NUMBER_AVAIL_TEMPLATE[1]);
+        } else if (i == 130) {  // Interlock Compressor Capacity Limit with FTC6 or higher, and the LWT
+          Config["avty"][0]["t"] = BASETOPIC + String(MQTT_TOPIC[0]);
+          Config["avty"][1]["t"] = BASETOPIC + String(MQTT_TOPIC[1]);
+          Config["avty"][1]["val_tpl"] = String(MQTT_NUMBER_AVAIL_TEMPLATE[3]);
+          Config["avty_mode"] = "all";
         } else {  // Everything else LWT
           Config["avty"]["t"] = BASETOPIC + String(MQTT_TOPIC[0]);
         }
@@ -1229,6 +1267,7 @@ void readSettingsFromConfig() {
     MQTTClient1.subscribe(MQTTCommandSystemService.c_str());
     MQTTClient1.subscribe(MQTTCommandSystemCompCurve.c_str());
     MQTTClient1.subscribe(MQTTCommandSystemActvCtrl.c_str());
+    MQTTClient1.subscribe(MQTTCommandSystemCompCapLimit.c_str());
     MQTTClient1.subscribe(MQTTCommandSystemWebPass.c_str());
     MQTTClient1.subscribe(MQTTCommandAC.c_str());
 
@@ -1395,6 +1434,7 @@ void readSettingsFromConfig() {
     MQTT_2_COMMAND_SYSTEM_SERVICE = MQTT_2_COMMAND_SYSTEM + "/Svc";
     MQTT_2_COMMAND_SYSTEM_COMPCURVE = MQTT_2_COMMAND_SYSTEM + "/CompCurve";
     MQTT_2_COMMAND_SYSTEM_ACTV_CTRL = MQTT_2_COMMAND_SYSTEM + "/ActiveControl";
+    MQTT_2_COMMAND_SYSTEM_COMPCAPLIMIT = MQTT_2_COMMAND_SYSTEM + "/CompCapLimit";
     MQTT_2_COMMAND_SYSTEM_WEBPASS = MQTT_2_COMMAND_SYSTEM + "/WebPassword";
 
     MQTTCommand2Zone1FlowSetpoint = MQTT_2_COMMAND_ZONE1_FLOW_SETPOINT;
@@ -1423,6 +1463,7 @@ void readSettingsFromConfig() {
     MQTTCommand2SystemService = MQTT_2_COMMAND_SYSTEM_SERVICE;
     MQTTCommand2SystemCompCurve = MQTT_2_COMMAND_SYSTEM_COMPCURVE;
     MQTTCommand2SystemActvCtrl = MQTT_2_COMMAND_SYSTEM_ACTV_CTRL;
+    MQTTCommand2SystemCompCapLimit = MQTT_2_COMMAND_SYSTEM_COMPCAPLIMIT;
     MQTTCommand2SystemWebPass = MQTT_2_COMMAND_SYSTEM_WEBPASS;
     MQTTCommand2AC = MQTT_2_COMMAND_AC;
   }
@@ -1469,6 +1510,7 @@ void readSettingsFromConfig() {
     MQTTClient2.subscribe(MQTTCommand2SystemService.c_str());
     MQTTClient2.subscribe(MQTTCommand2SystemCompCurve.c_str());
     MQTTClient2.subscribe(MQTTCommand2SystemActvCtrl.c_str());
+    MQTTClient2.subscribe(MQTTCommand2SystemCompCapLimit.c_str());
     MQTTClient2.subscribe(MQTTCommand2SystemWebPass.c_str());
     MQTTClient2.subscribe(MQTTCommand2AC.c_str());
     delay(10);

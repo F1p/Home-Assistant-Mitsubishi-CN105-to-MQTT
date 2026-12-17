@@ -1,9 +1,9 @@
 //-- MQTT Home Assistant Auto Discovery --//
 
-const int discovery_topics PROGMEM = 130;
+const int discovery_topics PROGMEM = 133;
 
 // Build the sensor JSON structure
-const char MQTT_DISCOVERY_OBJ_ID[][3] PROGMEM = { "aa", "ab", "ac", "ad", "ae", "af", "ag", "ai", "aj", "ak", "al", "am", "an", "ao", "ap", "aq", "ar", "as", "au", "av", "aw", "ax", "ay", "az", "ba", "bb", "bc", "bd", "be", "bf", "bg", "bh", "bi", "bj", "bk", "bl", "bm", "bn", "bo", "bp", "bq", "br", "bs", "bt", "bu", "bv", "bw", "bx", "by", "bz", "ca", "cb", "cc", "cd", "cu", "cv", "cw", "cx", "cz", "da", "db", "dc", "de", "df", "dg", "dh", "di", "dj", "dk", "dl", "dm", "dn", "do", "dp", "dq", "ds", "dt", "dx", "dz", "ea", "eb", "ec", "ed", "ee", "ef", "eg", "eh", "ei", "ej", "ek", "el", "em", "en", "eo", "ep", "eq", "er", "et", "eu", "ev", "ew", "ex", "ey", "ez", "fa", "fc", "ce", "cf", "cg", "dw", "du", "ch", "ci", "cj", "ck", "cl", "cm", "cn", "co", "cp", "dr", "es", "cs", "fa", "ct", "dv", "dx", "dy", "es", "fb" };
+const char MQTT_DISCOVERY_OBJ_ID[][3] PROGMEM = { "aa", "ab", "ac", "ad", "ae", "af", "ag", "ai", "aj", "ak", "al", "am", "an", "ao", "ap", "aq", "ar", "as", "au", "av", "aw", "ax", "ay", "az", "ba", "bb", "bc", "bd", "be", "bf", "bg", "bh", "bi", "bj", "bk", "bl", "bm", "bn", "bo", "bp", "bq", "br", "bs", "bt", "bu", "bv", "bw", "bx", "by", "bz", "ca", "cb", "cc", "cd", "cu", "cv", "cw", "cx", "cz", "da", "db", "dc", "de", "df", "dg", "dh", "di", "dj", "dk", "dl", "dm", "dn", "do", "dp", "dq", "ds", "dt", "dx", "dz", "ea", "eb", "ec", "ed", "ee", "ef", "eg", "eh", "ei", "ej", "ek", "el", "em", "en", "eo", "ep", "eq", "er", "et", "eu", "ev", "ew", "ex", "ey", "ez", "fa", "fc", "ce", "cf", "cg", "dw", "du", "ch", "ci", "cj", "ck", "cl", "cm", "cn", "co", "cp", "dr", "es", "cs", "fa", "ct", "dv", "dx", "dy", "es", "fb", "fd", "fe", "ff" };
 
 const char MQTT_SENSOR_UNIQUE_ID[][32] PROGMEM = {
   "ashp_bridge_lwt_",
@@ -138,7 +138,10 @@ const char MQTT_SENSOR_UNIQUE_ID[][32] PROGMEM = {
   "ashp_unit_size_",
   "ashp_glycol_",
   "ashp_bridge_fmwre_upd_",
-  "ashp_web_password_"
+  "ashp_web_password_",
+  "ashp_comp_cap_limit_",
+  "ashp_pri_pump_pwr_",
+  "ashp_pri_pump_status_"
 };
 
 
@@ -437,7 +440,10 @@ const char MQTT_SENSOR_NAME[][65] PROGMEM = {
   "Leistung Außengerät (kW)",      // Outdoor Unit Size (kW)
   "Glykolkonzentration",           // Glycol Strength
   "Firmware-Update",               // Firmware Update
-  "Webinterface-Passwort"          // Web Interface Password
+  "Webinterface-Passwort",          // Web Interface Password
+  "Kompressor-Leistungsbegrenzung",  // Compressor Capacity Limit
+  "Wasserpumpe 1 Leistung",          // Water Pump 1 Power
+  "Wasserpumpe 1 Status"             // Water Pump 1 Status
 };
 
 const char MQTT_AC_SENSOR_NAME[][45] PROGMEM = {
@@ -610,7 +616,10 @@ const char MQTT_SENSOR_NAME[][65] PROGMEM = {
   "Ulkoyksikön koko (kW)",              // Outdoor Unit Size (kW)
   "Glykolipitoisuus",                   // Glycol Strength
   "Laiteohjelmiston päivitys",          // Firmware Update
-  "Verkkokäyttöliittymän salasana"      // Web Interface Password
+  "Verkkokäyttöliittymän salasana",     // Web Interface Password
+  "Kompressorin tehoraja",              // Compressor Capacity Limit
+  "Vesipumpun 1 teho",                  // Water Pump 1 Power
+  "Vesipumpun 1 tila"                   // Water Pump 1 Status
 };
 
 const char MQTT_AC_SENSOR_NAME[][45] PROGMEM = {
@@ -782,7 +791,10 @@ const char MQTT_SENSOR_NAME[][65] PROGMEM = {
   "Utomhusenhet storlek (kW)",     // Outdoor Unit Size (kW)
   "Glykolhalt",                    // Glycol Strength
   "Firmware-uppdatering",          // Firmware Update
-  "Lösenord för webbgränssnittet"  // Web Interface Password
+  "Lösenord för webbgränssnittet",  // Web Interface Password
+  "Kompressorns kapacitetsgräns",   // Compressor Capacity Limit
+  "Vattenpump 1 effekt",            // Water Pump 1 Power
+  "Vattenpump 1 status"             // Water Pump 1 Status
 };
 
 const char MQTT_AC_SENSOR_NAME[][45] PROGMEM = {
@@ -954,7 +966,10 @@ const char MQTT_SENSOR_NAME[][45] PROGMEM = {
   "Taglia Unità Esterna (kW)",
   "Percentuale Glicole",
   "Aggiornamento Firmware",
-  "Password interfaccia web"  // Web Interface Password
+  "Password interfaccia web",    // Web Interface Password
+  "Limite Capacità Compressore",  // Compressor Capacity Limit
+  "Potenza Pompa Acqua 1",        // Water Pump 1 Power
+  "Stato Pompa Acqua 1"           // Water Pump 1 Status
 };
 
 const char MQTT_AC_SENSOR_NAME[][45] PROGMEM = {
@@ -1126,7 +1141,10 @@ const char MQTT_SENSOR_NAME[][45] PROGMEM = {
   "Potencia Unidad Ext. (kW)",
   "Concentración Glicol",
   "Actualización de Firmware",
-  "Contraseña de la interfaz web"  // Web Interface Password
+  "Contraseña de la interfaz web",  // Web Interface Password
+  "Límite Capacidad Compresor",     // Compressor Capacity Limit
+  "Potencia Bomba Agua 1",          // Water Pump 1 Power
+  "Estado Bomba Agua 1"             // Water Pump 1 Status
 };
 
 const char MQTT_AC_SENSOR_NAME[][45] PROGMEM = {
@@ -1299,7 +1317,10 @@ const char MQTT_SENSOR_NAME[][45] PROGMEM = {
   "Outdoor Unit Size (kW)",
   "Glycol Strength",
   "Firmware Update",
-  "Web Interface Password"  // Web Interface Password
+  "Web Interface Password",    // Web Interface Password
+  "Compressor Capacity Limit",  // Compressor Capacity Limit
+  "Water Pump 1 Power",         // Water Pump 1 Power
+  "Water Pump 1 Status"         // Water Pump 1 Status
 };
 
 
@@ -1474,7 +1495,10 @@ const char MQTT_SENSOR_NAME[][60] PROGMEM = {
   "Moc jednostki zewnetrznej (kW)",
   "Stezenie glikolu",
   "Aktualizacja oprogramowania",
-  "Haslo interfejsu WWW"  // Web Interface Password
+  "Haslo interfejsu WWW",       // Web Interface Password
+  "Limit wydajnosci sprezarki",  // Compressor Capacity Limit
+  "Moc pompy wody 1",            // Water Pump 1 Power
+  "Stan pompy wody 1"            // Water Pump 1 Status
 };
 
 
@@ -1648,7 +1672,10 @@ const char MQTT_SENSOR_NAME[][45] PROGMEM = {
   "Puissance unité ext (kW)",
   "Taux de glycol",
   "Mise à jour du firmware",
-  "Mot de passe de l'interface web"  // Web Interface Password
+  "Mot de passe de l'interface web",  // Web Interface Password
+  "Limite de capacité compresseur",   // Compressor Capacity Limit
+  "Puissance pompe à eau 1",          // Water Pump 1 Power
+  "État pompe à eau 1"                // Water Pump 1 Status
 };
 
 const char MQTT_AC_SENSOR_NAME[][45] PROGMEM = {
@@ -1821,7 +1848,10 @@ const char MQTT_SENSOR_NAME[][45] PROGMEM = {
   "Buitenunit Vermogen (kW)",
   "Glycol Concentratie",
   "Firmware Update",
-  "Wachtwoord webinterface"  // Web Interface Password
+  "Wachtwoord webinterface",    // Web Interface Password
+  "Compressor Vermogenslimiet",  // Compressor Capacity Limit
+  "Waterpomp 1 Vermogen",        // Water Pump 1 Power
+  "Waterpomp 1 Status"           // Water Pump 1 Status
 };
 
 const char MQTT_AC_SENSOR_NAME[][45] PROGMEM = {
@@ -1898,7 +1928,8 @@ const char MQTT_TOPIC[][34] PROGMEM = {
   "/Command/System/Glycol",             //32
   "/Command/System/Svc",                //33
   "/Status/WiFiStatus/Update",          //34
-  "/Command/System/WebPassword"         //35
+  "/Command/System/WebPassword",        //35
+  "/Command/System/CompCapLimit"        //36
 };
 
 
@@ -2245,7 +2276,8 @@ const char MQTT_SENSOR_UNITS[][7] PROGMEM = {
 const char MQTT_NUMBER_AVAIL_TEMPLATE[][98] PROGMEM = {
   "{{'online' if value_json.HeatingControlMode in ['Flow','Cool Flow'] else 'offline'}}",
   "{{'online' if value_json.Has2Zone is true and value_json.HasSimple2Zone is false else 'offline'}}",
-  "{{'online' if value_json.MELCloud_Status in ['Online','Offline'] else 'offline'}}"
+  "{{'online' if value_json.MELCloud_Status in ['Online','Offline'] else 'offline'}}",
+  "{{'online' if value_json.FTCVersion in ['FTC6','FTCx','FTC7','FTCy','FTC8'] else 'offline'}}"  // FTC6 or higher (FTCVersion > 2)
 };
 
 const char MQTT_SENSOR_VALUE_TEMPLATE[][154] PROGMEM = {
@@ -2372,6 +2404,14 @@ const char MQTT_SENSOR_VALUE_TEMPLATE[][154] PROGMEM = {
   "{{ value_json.MELCloud_Write_Blocking }}",
   "{{ value_json.HeatingControlMode }}",
   "{{ value_json.latest_version }}"
+};
+
+
+// Water Pump 1 PWM feedback (PumpPwr): a value in Watts, or a status code
+//   74-76 = Warning, 84-86 = Electrical Error, 89-91 = Blockage, 255 = Stopped
+const char MQTT_PUMP_VALUE_TEMPLATE[][210] PROGMEM = {
+  "{%set p=value_json.PumpPwr|default(-1)|int(-1)%}{{0 if p==255 else p if 0<=p<74 else None}}",  // Power: 0W when stopped, unknown in Home Assistant while a fault code is reported
+  "{%set p=value_json.PumpPwr|default(-1)|int(-1)%}{{'Stopped' if p==255 else 'Warning' if 74<=p<=76 else 'Electrical Error' if 84<=p<=86 else 'Blockage' if 89<=p<=91 else 'Normal' if 0<=p<74 else 'Unknown'}}"
 };
 
 

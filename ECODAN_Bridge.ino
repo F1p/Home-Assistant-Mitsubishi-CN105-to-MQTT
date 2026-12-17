@@ -1966,6 +1966,18 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
     }
     shouldSaveConfig = true;  // Write the data to onboard JSON file so if device reboots it is saved
     ActiveControlReport();
+  } else if ((Topic == MQTTCommandSystemCompCapLimit) || (Topic == MQTTCommand2SystemCompCapLimit)) {
+    // 0% stops the compressor, and toFloat() returns 0 for an empty or text payload, so anything that is not a number is ignored
+    if (Payload.length() > 0 && isDigit(Payload[0])) {
+      MQTTWriteReceived("MQTT Set Compressor Capacity Limit", 16);
+      float Request = constrain(Payload.toFloat(), 0.0f, 100.0f);
+      int Limit = ((int)Request / 10) * 10;           // 10% steps, rounded down
+      if (Request > 0 && Limit == 0) { Limit = 10; }  // Only an exact 0 stops the compressor
+      HeatPump.SetCompressorCapacity(Limit);
+      HeatPump.Status.CapacityLimit = Limit;
+    } else {
+      DEBUG_PRINTLN(F("Compressor Capacity Limit rejected: must be 0 to 100"));
+    }
   }
   // Air to Air Commands
   else if ((Topic == MQTTCommandAC) || (Topic == MQTTCommand2AC)) {
@@ -2342,6 +2354,7 @@ void SystemReport(void) {
   doc[F("EstDHWOutputPower")] = round2(DHWOutputPower);
   doc[F("EstCoolOutputPower")] = round2(CoolOutputPower);
   doc[F("Instant_CoP")] = round2(Instant_CoP);
+  doc[F("CompressorLimit")] = HeatPump.Status.CapacityLimit;  // % the FTC is sending to the outdoor unit, 100 = no limit
   doc[F("Compressor")] = CompressorFrequency;
   doc[F("CFrqs")].add(HeatPump.Status.Compressor1Freq);  // Cascade Array of Comp Frequency
   doc[F("CFrqs")].add(HeatPump.Status.Compressor2Freq);

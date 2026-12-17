@@ -226,6 +226,7 @@ void ECODAN::WriteStateMachine(void) {
     ECODANDECODER::CreateBlankTxMessage(ECODANDECODER::ReturnNextCommandType(cmd_queue_position), 0x10);
     ECODANDECODER::EncodeNextCommand(cmd_queue_position);
     CommandSize = ECODANDECODER::PrepareTxCommand(Buffer);
+    ECODANDECODER::PayloadWipe();  // Copied to Buffer (retries reload from the queue), so leave no flags behind for the next command
     DeviceStream->write(Buffer, CommandSize);
     lastmsgdispatchedMillis = millis();
     DeviceStream->flush();
@@ -349,6 +350,16 @@ void ECODAN::ForceDHW(uint8_t OnOff) {
   }
 }
 
+
+void ECODAN::SetCompressorCapacity(uint8_t Percent) {
+  ECODANDECODER::EncodeCompressorCapacity(Percent);
+  if (cmd_queue_length < 10) {
+    cmd_queue_length++;
+    ECODANDECODER::TransfertoBuffer(SET_REQUEST, cmd_queue_length);
+    printTransferMsg(cmd_queue_length);
+  }
+  ECODANDECODER::PayloadWipe();  // The capacity flag is in byte 2, which most other encoders do not set, so do not leave it for the next command
+}
 
 void ECODAN::SetHolidayMode(uint8_t OnOff) {
   ECODANDECODER::EncodeHolidayMode(OnOff);
