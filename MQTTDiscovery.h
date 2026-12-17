@@ -1,9 +1,9 @@
 //-- MQTT Home Assistant Auto Discovery --//
 
-const int discovery_topics PROGMEM = 129;
+const int discovery_topics PROGMEM = 130;
 
 // Build the sensor JSON structure
-const char MQTT_DISCOVERY_OBJ_ID[][3] PROGMEM = { "aa", "ab", "ac", "ad", "ae", "af", "ag", "ai", "aj", "ak", "al", "am", "an", "ao", "ap", "aq", "ar", "as", "au", "av", "aw", "ax", "ay", "az", "ba", "bb", "bc", "bd", "be", "bf", "bg", "bh", "bi", "bj", "bk", "bl", "bm", "bn", "bo", "bp", "bq", "br", "bs", "bt", "bu", "bv", "bw", "bx", "by", "bz", "ca", "cb", "cc", "cd", "cu", "cv", "cw", "cx", "cz", "da", "db", "dc", "de", "df", "dg", "dh", "di", "dj", "dk", "dl", "dm", "dn", "do", "dp", "dq", "ds", "dt", "dx", "dz", "ea", "eb", "ec", "ed", "ee", "ef", "eg", "eh", "ei", "ej", "ek", "el", "em", "en", "eo", "ep", "eq", "er", "et", "eu", "ev", "ew", "ex", "ey", "ez", "fa", "ce", "cf", "cg", "dw", "du", "ch", "ci", "cj", "ck", "cl", "cm", "cn", "co", "cp", "dr", "es", "cs", "fa", "ct", "dv", "dx", "dy", "es", "fb" };
+const char MQTT_DISCOVERY_OBJ_ID[][3] PROGMEM = { "aa", "ab", "ac", "ad", "ae", "af", "ag", "ai", "aj", "ak", "al", "am", "an", "ao", "ap", "aq", "ar", "as", "au", "av", "aw", "ax", "ay", "az", "ba", "bb", "bc", "bd", "be", "bf", "bg", "bh", "bi", "bj", "bk", "bl", "bm", "bn", "bo", "bp", "bq", "br", "bs", "bt", "bu", "bv", "bw", "bx", "by", "bz", "ca", "cb", "cc", "cd", "cu", "cv", "cw", "cx", "cz", "da", "db", "dc", "de", "df", "dg", "dh", "di", "dj", "dk", "dl", "dm", "dn", "do", "dp", "dq", "ds", "dt", "dx", "dz", "ea", "eb", "ec", "ed", "ee", "ef", "eg", "eh", "ei", "ej", "ek", "el", "em", "en", "eo", "ep", "eq", "er", "et", "eu", "ev", "ew", "ex", "ey", "ez", "fa", "fc", "ce", "cf", "cg", "dw", "du", "ch", "ci", "cj", "ck", "cl", "cm", "cn", "co", "cp", "dr", "es", "cs", "fa", "ct", "dv", "dx", "dy", "es", "fb" };
 
 const char MQTT_SENSOR_UNIQUE_ID[][32] PROGMEM = {
   "ashp_bridge_lwt_",
@@ -111,6 +111,7 @@ const char MQTT_SENSOR_UNIQUE_ID[][32] PROGMEM = {
   "gshp_brine_out_",
   "ashp_est_cop_today",
   "ashp_booster2pl_active_",
+  "ashp_LEVC_",
 
   "ashp_dhw_climate_",  //65
   "ashp_Zone1_climate_",
@@ -274,6 +275,7 @@ const char MQTT_MDI_ICONS[][30] PROGMEM = {
   "mdi:heating-coil",
   "mdi:poll",
   "mdi:thermometer-plus",
+  "mdi:valve",
 
   "mdi:thermostat",
   "mdi:thermostat",  //80
@@ -408,6 +410,7 @@ const char MQTT_SENSOR_NAME[][65] PROGMEM = {
   "Sole-Auslasstemperatur",                    // Brine Outlet Temperature
   "Gesamt-CoP heute",                          // Total CoP Today
   "Zusatzheizung 2 Stufe 2",
+  "Ventil LEV C",  // Valve LEV C
 
   "Warmwasserthermostat",      // DHW Thermostat
   "Zone 1 Thermostat",         // Zone 1 Thermostat //80
@@ -580,6 +583,7 @@ const char MQTT_SENSOR_NAME[][65] PROGMEM = {
   "Keruupiirin lähtölämpötila",              // Brine Outlet Temperature
   "Kokonais-CoP tänään",                     // Total CoP Today
   "Lisälämmitin 2 Porras 2",
+  "Venttiili LEV C",  // Valve LEV C
 
   "LKV-termostaatti",                  // DHW Thermostat
   "Vyöhykkeen 1 termostaatti",         // Zone 1 Thermostat //80
@@ -751,6 +755,7 @@ const char MQTT_SENSOR_NAME[][65] PROGMEM = {
   "Brine-utloppstemperatur",                 // Brine Outlet Temperature
   "Total-COP idag",                          // Total CoP Today
   "Tillsatsvärmare 2 Steg 2",
+  "Ventil LEV C",  // Valve LEV C
 
   "VV-termostat",           // DHW Thermostat
   "Zon 1 termostat",        // Zone 1 Thermostat //80
@@ -922,6 +927,7 @@ const char MQTT_SENSOR_NAME[][45] PROGMEM = {
   "Temp. Uscita Salamoia",
   "CoP Totale Oggi",
   "Riscaldatore Integrativo 2 Stadio 2",
+  "Valvola LEV C",
 
   "Termostato ACS",
   "Termostato Zona 1",  //80
@@ -1093,6 +1099,7 @@ const char MQTT_SENSOR_NAME[][45] PROGMEM = {
   "Temp. Salida Salmuera",
   "COP Total Hoy",
   "Calentador de Apoyo 2 Etapa 2",
+  "Válvula LEV C",
 
   "Termostato ACS",
   "Termostato Zona 1",  //80
@@ -1265,6 +1272,7 @@ const char MQTT_SENSOR_NAME[][45] PROGMEM = {
   "Brine Outlet Temperature",
   "Cumulative CoP Today",
   "Booster Heater 2 Stage 2",
+  "Valve LEV C",
 
   "DHW Thermostat",
   "Zone 1 Thermostat",  //80
@@ -1439,6 +1447,7 @@ const char MQTT_SENSOR_NAME[][60] PROGMEM = {
   "Temperatura wylotu solanki",
   "Calkowity COP dzisiaj",
   "Grzalka wspomagajaca 2 Stopien 2",
+  "Zawor LEV C",
 
   "Termostat CWU",
   "Termostat Strefa 1",  //80
@@ -1612,6 +1621,7 @@ const char MQTT_SENSOR_NAME[][45] PROGMEM = {
   "Température sortie eau glycolée",
   "COP total aujourd'hui",
   "Réchauffeur de boucle 2 Étage 2",
+  "Vanne LEV C",
 
   "Thermostat ECS",
   "Thermostat Zone 1",  //80
@@ -1784,6 +1794,7 @@ const char MQTT_SENSOR_NAME[][45] PROGMEM = {
   "Brine Uitlaattemperatuur",
   "Totaal CoP Vandaag",
   "Bijverwarming 2 Trap 2",
+  "Klep LEV C",
 
   "SWW Thermostaat",
   "Zone 1 Thermostaat",  //80
@@ -2011,7 +2022,8 @@ int MQTT_TOPIC_POS[] PROGMEM = {
   3,
   3,
   7,
-  3
+  3,
+  9   // LEV C
 };
 
 int MQTT_UNITS_POS[] PROGMEM = {
@@ -2119,7 +2131,8 @@ int MQTT_UNITS_POS[] PROGMEM = {
   2,
   2,
   8,
-  0
+  0,
+  11  // LEV C
 };
 
 
@@ -2341,6 +2354,7 @@ const char MQTT_SENSOR_VALUE_TEMPLATE[][154] PROGMEM = {
   "{{ value_json.BrineOutletTemp }}",
   "{{ value_json.OB_TOTAL_CoP_TDay }}",
   "{{ value_json.Booster2Plus }}",
+  "{{ value_json.LEVC }}",
   "{{ value_json }}",
   "{{ value_json.Setpoint }}",  //80
   "{{ value_json.FSP }}",

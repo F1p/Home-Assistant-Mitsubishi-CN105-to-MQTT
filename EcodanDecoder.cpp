@@ -1032,7 +1032,13 @@ void ECODANDECODER::Process0xA3(uint8_t *Buffer, EcodanStatus *Status) {
     } else if (ServiceCode == 28) {
       Status->TH34 = ExtractInt16_v2_Signed(Buffer, 4);
       Status->HasGeodan = true;
-    } else if (ServiceCode == 70) {
+    } else if (ServiceCode == 54) {
+    uint8_t act = Buffer[4];                     // Low byte holds both digits
+    Status->ActuatorState1 = act & 0x0F;         // SV1=1, 21S4=2, Comp=4, Warm-up=8
+    Status->ActuatorState2 = (act >> 4) & 0x0F;  // 52C=1, SV2=2, SS=4
+    Status->Contactor52C = (act & 0x10) != 0;
+  }
+     else if (ServiceCode == 70) {
       Status->OutdoorUnitCapacity = Buffer[4];
     } else if (ServiceCode == 90) {
       snprintf(Status->OutdoorFirmware, 6, "%02X.%02X", Buffer[5], Buffer[4]);
