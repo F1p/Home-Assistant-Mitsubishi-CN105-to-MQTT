@@ -24,6 +24,7 @@
 
 #define TX_MESSAGE_SETTING_DHW_Flag 0x01
 #define TX_MESSAGE_SETTING_HOL_Flag 0x02
+#define TX_MESSAGE_SETTING_COMPCAP_Flag 0x04
 #define TX_MESSAGE_SETTING_DHW_INH_Flag 0x04
 #define TX_MESSAGE_SETTING_HEAT_Z1_INH_Flag 0x08
 #define TX_MESSAGE_SETTING_COOL_Z1_INH_Flag 0x10
@@ -167,7 +168,7 @@ typedef struct _EcodanStatus {
   uint8_t CompressorFrequency;
 
   // From Message 0x05
-  uint8_t DHWActive;
+  uint8_t DHWActive, CapacityLimit;  // CapacityLimit in % (100 = no limit, 0 = compressor stopped)
   uint8_t DHWHeatSourcePhase;
 
   // From Message 0x07
@@ -290,6 +291,7 @@ public:
   void EncodeRoomThermostat(float Setpoint, uint8_t ControlMode, uint8_t Zone);
   void EncodeFlowTemperature(float Setpoint, uint8_t ControlMode, uint8_t Zone, float SetpointDHW);
   void EncodeForcedDHW(uint8_t OnOff);
+  void EncodeCompressorCapacity(uint8_t Percent);
   void EncodeHolidayMode(uint8_t OnOff);
   void EncodeFTCVersion(void);
   void EncodeServerControlMode(uint8_t OnOff, uint8_t DHW, uint8_t Z1H, uint8_t Z1C, uint8_t Z2H, uint8_t Z2C);
