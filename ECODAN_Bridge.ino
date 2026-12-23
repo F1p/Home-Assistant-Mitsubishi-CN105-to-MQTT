@@ -3148,9 +3148,12 @@ void write_thermostats() {
 // Compared with its own last write, not the FTC's reported FSP, so a value the FTC stores differently cannot cause a rewrite on every tick.
 void dhw_flow_follower() {
   static float DHWFollowFSP = 0;  // FSP last written by DHW following in this run
-  if (HeatPump.Status.DHWActive == 1 && HeatPump.Status.HeatingControlModeZ1 == 1 && unitSettings.shortcycleprotectionenabled && (unitSettings.z1_active || unitSettings.z2_active)) {
+  // DHWActive (0x05) is read after the operation mode (0x26), so it can still be set once Hot Water has ended: check the mode too, or this could overwrite the hand back (#95)
+  const bool DHWMode = (HeatPump.Status.SystemOperationMode == 1 || HeatPump.Status.SystemOperationMode == 6);
+  // Zone 1 Comp Curve only: this writes the Zone 1 FSP, and only the Zone 1 curve hands it back afterwards
+  if (DHWMode && HeatPump.Status.DHWActive == 1 && HeatPump.Status.HeatingControlModeZ1 == 1 && unitSettings.shortcycleprotectionenabled && unitSettings.z1_active) {
     if (!DHWFlowFollowingActive) { DHWFollowFSP = HeatPump.Status.Zone1FlowTemperatureSetpoint; }  // First tick of this run: start from the current FSP
-    float Target = HeatPump.Status.HeaterOutputFlowTemperature;
+    float Target = ControlFlowTemperature();  // The flow the FTC compares with the FSP: Zone 1 flow (THW6) with a Mixing Tank, which does not rise with the DHW flow (#95)
     if (Target > 0 && cmd_queue_length == 0 && fabsf(Target - DHWFollowFSP) >= DHW_Follow_Min_Change - 0.05f) {
       HeatPump.SetFlowSetpoint(Target, HEATING_CONTROL_MODE_FLOW_TEMP, ZONE1);
       write_thermostats();
@@ -3189,6 +3192,13 @@ void post_dhw_flow_follower(void) {
     Flow_Inc_Count = 0;    // Reset Flow Following Counter first: CalculateCompCurve() skips its write while it is set
     FollowOffset = 0;
     CalculateCompCurve();  // Write the Comp Curve flow setpoint back
+    // CalculateCompCurve() skips its write while DHWActive is still set from the previous read cycle (0x05 is read after 0x26), and returns early in the defrost window.
+    // This only runs once, so make sure the curve is written here, otherwise the FSP stays at the DHW value until the next 5 min recalculation (#95)
+    if (unitSettings.z1_active && Z1_CurveFSP > 0 && fabsf(Z1_CurveFSP - HeatPump.Status.Zone1FlowTemperatureSetpoint) >= 0.05f) {
+      HeatPump.SetFlowSetpoint(Z1_CurveFSP, HeatPump.Status.HeatingControlModeZ1, ZONE1);
+      write_thermostats();
+      HeatPump.Status.Zone1FlowTemperatureSetpoint = Z1_CurveFSP;  // Optimistic, the FTC is slow to report it back
+    }
     return;
   }
 
