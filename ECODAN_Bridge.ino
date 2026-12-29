@@ -2068,7 +2068,7 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
 
         // Optimistic HA
         if (!AC.Status.tempMode) {
-          AC.Status.Temperature = AC.lookupByteMapIndex(AC.TEMP_MAP, 16, doc["SetTempSetpoint"]);
+          AC.Status.Temperature = AC.LegacySetpointIndex(doc["SetTempSetpoint"].as<float>());  // Same rounding and limits as the value written
         } else {
           AC.Status.Temperature = doc["SetTempSetpoint"].as<float>();
         }
