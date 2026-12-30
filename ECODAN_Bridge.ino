@@ -83,7 +83,7 @@
 
 #endif  // ESP8266 || ESP32
 
-String FirmwareVersion = "7.1.6";
+String FirmwareVersion = "7.1.7";
 String LatestFirmwareVersion;
 
 // Language for OTA Check
@@ -2181,8 +2181,8 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
     ActiveControlReport();
   } else if ((Topic == MQTTCommandSystemCompCapLimit) || (Topic == MQTTCommand2SystemCompCapLimit)) {
     // The limit only works on FTC6 or higher while the System Operation Mode is Heating or Cooling. Home Assistant has the same interlock, this covers commands sent directly over MQTT
-    if (HeatPump.Status.FTCVersion < FTC6 || (HeatPump.Status.SystemOperationMode != SYSTEM_OPERATION_MODE_HEATING && HeatPump.Status.SystemOperationMode != SYSTEM_OPERATION_MODE_COOLING)) {
-      DEBUG_PRINTLN(F("Compressor Capacity Limit rejected: needs FTC6 or higher and Heating or Cooling running"));
+    if (HeatPump.Status.FTCVersion < FTC6) {
+      DEBUG_PRINTLN(F("Compressor Capacity Limit rejected: needs FTC6 or higher and applies once Heating or Cooling is running"));
     } else if (Payload.length() > 0 && isDigit(Payload[0])) {  // 0% stops the compressor, and toFloat() returns 0 for an empty or text payload, so anything that is not a number is ignored
       MQTTWriteReceived("MQTT Set Compressor Capacity Limit", 16);
       float Request = constrain(Payload.toFloat(), 0.0f, 100.0f);
