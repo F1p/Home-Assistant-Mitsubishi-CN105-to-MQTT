@@ -1331,14 +1331,16 @@ uint8_t ControlModeInDirection(uint8_t Mode, bool Cool) {
 }
 
 // Mode command (heat / cool / off) from a zone climate entity (#97).
-// Heat and cool set the direction of the whole system: one zone cannot heat while the other cools, so both zones are written in one message, each keeping
-// its own type of control. A zone already in that direction is not a change: its mode stays as it is and its Onboard Compensation Curve stays on.
+// Heat and cool set the direction of the whole system: one zone cannot heat while the other cools, so both zones are written in one message.
+// Complex 2 zone: each zone keeps its own type of control, e.g. Heating Temperature + Heating Flow. Simple 2 zone: Zone 2 must be in the same mode as Zone 1.
+// A zone already in that direction is not a change: its mode stays as it is and its Onboard Compensation Curve stays on.
 // The prohibits are per zone. Off prohibits this zone in the direction the system is running, heat and cool remove that prohibit, matching how the entity
 // works out its state (#88). They only work in Server Control Mode, so without it Off is ignored, and heat / cool only change the direction.
 void ZoneClimateMode(uint8_t Zone, const String& Request) {
   const bool Off = (Request == "off");
   const bool Cool = (Request == "cool");
   const bool Has2Zone = HeatPump.Status.Has2Zone;
+  const bool Complex2Zone = Has2Zone && !HeatPump.Status.Simple2Zone;  // Zone 2 has a mode of its own
   if (!Off && !Cool && Request != "heat") { return; }
   if (!HeatPump.Status.HasAnsweredDips) { return; }  // A2W only, and the settings below are not known until the first read cycle is complete
   if (Zone == 2 && !Has2Zone) { return; }            // No Zone 2
@@ -1363,7 +1365,7 @@ void ZoneClimateMode(uint8_t Zone, const String& Request) {
 
   const uint8_t OldZ1 = HeatPump.Status.HeatingControlModeZ1;
   const uint8_t OldZ2 = HeatPump.Status.HeatingControlModeZ2;
-  if (Cool && (!HeatPump.Status.HasCooling || OldZ1 == HEATING_CONTROL_MODE_DRY_UP || (Has2Zone && OldZ2 == HEATING_CONTROL_MODE_DRY_UP))) {
+  if (Cool && (!HeatPump.Status.HasCooling || OldZ1 == HEATING_CONTROL_MODE_DRY_UP || (Complex2Zone && OldZ2 == HEATING_CONTROL_MODE_DRY_UP))) {
     DEBUG_PRINTLN(F("Climate mode cool ignored: cooling is not enabled on the FTC, or Dry Up is running"));
     return;
   }
@@ -1371,8 +1373,13 @@ void ZoneClimateMode(uint8_t Zone, const String& Request) {
   if (UserSCM) { SetZoneProhibit(Heating + (Cool ? 1 : 0), 0); }
 
   const uint8_t NewZ1 = ControlModeInDirection(OldZ1, Cool);
-  const uint8_t NewZ2 = Has2Zone ? ControlModeInDirection(OldZ2, Cool) : OldZ2;
-  if (NewZ1 == OldZ1 && NewZ2 == OldZ2) { return; }  // Already in this direction
+  uint8_t NewZ2 = OldZ2;
+  if (Complex2Zone) {
+    NewZ2 = ControlModeInDirection(OldZ2, Cool);
+  } else if (Has2Zone) {
+    NewZ2 = NewZ1;
+  }
+  if (NewZ1 == OldZ1 && (!Complex2Zone || NewZ2 == OldZ2)) { return; }  // Already in this direction. Zone 1 decides unless Zone 2 has a mode of its own
 
   MQTTWriteReceived("MQTT Climate Mode Direction", 4);
   if (Has2Zone) {
@@ -1389,7 +1396,7 @@ void ZoneClimateMode(uint8_t Zone, const String& Request) {
     if (NewZ1 == HEATING_CONTROL_MODE_FLOW_TEMP) { HeatPump.SetFlowSetpoint(HeatPump.Status.Zone1FlowTemperatureSetpoint, NewZ1, ZONE1); }
     if ((NewZ1 == HEATING_CONTROL_MODE_FLOW_TEMP || NewZ1 == HEATING_CONTROL_MODE_COOL_FLOW_TEMP) && unitSettings.z1_active) { ModifyCompCurveState(1, false, 1, 0); }
   }
-  if (NewZ2 != OldZ2) {
+  if (Complex2Zone && NewZ2 != OldZ2) {
     if (NewZ2 == HEATING_CONTROL_MODE_FLOW_TEMP) { HeatPump.SetFlowSetpoint(HeatPump.Status.Zone2FlowTemperatureSetpoint, NewZ2, ZONE2); }
     if ((NewZ2 == HEATING_CONTROL_MODE_FLOW_TEMP || NewZ2 == HEATING_CONTROL_MODE_COOL_FLOW_TEMP) && unitSettings.z2_active) { ModifyCompCurveState(2, false, 1, 0); }
   }
