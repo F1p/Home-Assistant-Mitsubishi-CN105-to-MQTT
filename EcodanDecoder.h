@@ -264,6 +264,7 @@ typedef struct _EcodanStatus {
   uint8_t ActuatorState1, ActuatorState2; 
   bool Contactor52C;
   char OutdoorFirmware[6];
+  uint32_t ServiceCodesAnswered;  // One bit per service code (0-31) that has returned a value. Some units (FTC4, small SUZ) never answer some or all of them
 
   //From Message 0xc9
   uint8_t FTCVersion, RefrigerantType;

@@ -588,6 +588,8 @@ void ECODANDECODER::Process0x0F(uint8_t *Buffer, EcodanStatus *Status) {  // FTC
     Status->TH33 = ExtractUInt8_v5(Buffer, 12);                // FTC7 Only Parameters
     Status->Superheat = ExtractUInt8_v4(Buffer, 13);           // FTC7 Only Parameters
     Status->Subcool = ExtractUInt8_v3(Buffer, 14);             // FTC7 Only Parameters
+    // The same values as service codes 4, 5, 7, 6, 10, 8, 12 and 13, which are not requested when they are supplied here
+    Status->ServiceCodesAnswered |= (1UL << 4) | (1UL << 5) | (1UL << 6) | (1UL << 7) | (1UL << 8) | (1UL << 10) | (1UL << 12) | (1UL << 13);
   }
 }
 
@@ -990,6 +992,8 @@ void ECODANDECODER::Process0xA3(uint8_t *Buffer, EcodanStatus *Status) {
 
     // Data Packets
     Status->LastServiceCodeNumber = ServiceCode = Buffer[2];  // Decode the reply to Update the correct Value
+
+    if (ServiceCode < 32) { Status->ServiceCodesAnswered |= (1UL << ServiceCode); }
 
     // Process into the correct locations
     if (ServiceCode == 3) {

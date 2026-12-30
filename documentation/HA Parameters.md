@@ -289,6 +289,8 @@ On the CN105 protocol the limit is byte 13 of the 0x34 set command, see [Protoco
 # Service Codes
 These depend on your outdoor unit and can be located within the [Service Manuals specific to your unit](https://www.manualslib.com/manual/795612/Mitsubishi-Electric-Par-21maa.html?page=51)
 
+The bridge also reads some of these codes itself to provide sensors in Home Assistant. Not every unit answers them: on some FTC4 systems and small SUZ outdoor units these sensors stay **Unknown**, which is normal. After a restart they are Unknown until the bridge has read each one, which takes around 15 minutes
+
 *Using MQTT Explorer or Home Assistant Automations, you can publish Service Codes to: `<base topic>/Command/System/Svc`*
 
 *Results will be allocated to their standard topic location, or for ones not published the topic: `<base topic>/Status/AdvancedTwo` under "LastSvc": 995 and "LastSvcReply": 0*

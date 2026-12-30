@@ -436,6 +436,7 @@ void Zone1Report(void);
 void Zone2Report(void);
 void HotWaterReport(void);
 void SystemReport(void);
+void AddServiceValue(JsonDocument& doc, const __FlashStringHelper* Key, uint8_t ServiceCode, int16_t Value);
 void ConfigurationReport(void);
 void AdvancedReport(void);
 void AdvancedTwoReport(void);
@@ -2795,7 +2796,11 @@ void StatusReport(void) {
   doc[F("FTCReplyTime")] = HeatPump.Lastmsbetweenmsg();
   doc[F("FTCVersion")] = FTCString[HeatPump.Status.FTCVersion];
   doc[F("FTCSoftwareVersion")] = HeatPump.Status.FTCSoftware;
-  if (HeatPump.SVCPopulated) { doc[F("OutdoorSoftwareVersion")] = HeatPump.Status.OutdoorFirmware; }
+  if (HeatPump.Status.OutdoorFirmware[0] != 0) {  // Service code 90, null until answered (as the service code values in ConfigurationReport)
+    doc[F("OutdoorSoftwareVersion")] = HeatPump.Status.OutdoorFirmware;
+  } else {
+    doc[F("OutdoorSoftwareVersion")] = nullptr;
+  }
   if (MELCloud_Adapter_Connected) {
     doc[F("MELCloud_Status")] = MELCloudStatusString[MELCloud.Status.MEL_Online];
   } else {
@@ -2888,6 +2893,15 @@ void UpdateReport(void) {
   MQTTClient2.publish(MQTT_2_STATUS_WIFISTATUS_UPDATE.c_str(), Buffer, false);
 }
 
+// Adds a value read by service code to a report, or null if this unit has not answered that code
+void AddServiceValue(JsonDocument& doc, const __FlashStringHelper* Key, uint8_t ServiceCode, int16_t Value) {
+  if (HeatPump.Status.ServiceCodesAnswered & (1UL << ServiceCode)) {
+    doc[Key] = Value;
+  } else {
+    doc[Key] = nullptr;
+  }
+}
+
 void ConfigurationReport(void) {
   JsonDocument doc;
   char Buffer[2048];
@@ -2907,22 +2921,23 @@ void ConfigurationReport(void) {
   doc[F("HasR290DualComp")] = HeatPump.Status.HasR290DualComp;
   doc[F("HasElectricMeter")] = HeatPump.Status.HasElectricMeter;
   doc[F("HasHeatMeter")] = HeatPump.Status.HasHeatMeter;
-  // Publish only when available
-  if (HeatPump.SVCPopulated || HeatPump.Status.CompOpTimes != 0) { doc[F("CompOpTimes")] = HeatPump.Status.CompOpTimes; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.LiquidTemp != 0) { doc[F("LiquidTemp")] = HeatPump.Status.LiquidTemp; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.TH4Discharge != 0) { doc[F("TH4Discharge")] = HeatPump.Status.TH4Discharge; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.Superheat != 0) { doc[F("Superheat")] = HeatPump.Status.Superheat; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.Subcool != 0) { doc[F("Subcool")] = HeatPump.Status.Subcool; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.TH8HeatSink != 0) { doc[F("TH8HeatSink")] = HeatPump.Status.TH8HeatSink; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.TH6Pipe != 0) { doc[F("TH6Pipe")] = HeatPump.Status.TH6Pipe; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.TH32Pipe != 0) { doc[F("TH32Pipe")] = HeatPump.Status.TH32Pipe; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.Fan1RPM != 0) { doc[F("Fan1RPM")] = HeatPump.Status.Fan1RPM; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.Fan2RPM != 0) { doc[F("Fan2RPM")] = HeatPump.Status.Fan2RPM; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.LEVA != 0) { doc[F("LEVA")] = HeatPump.Status.LEVA; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.LEVB != 0) { doc[F("LEVB")] = HeatPump.Status.LEVB; }
-  if (HeatPump.SVCPopulated || HeatPump.Status.HasR290DualComp) { doc[F("LEVC")] = HeatPump.Status.LEVC; }                  // Only Applies to multi-compressor units e.g. R290
-  //if (HeatPump.SVCPopulated || HeatPump.Status.HasR290DualComp) { doc[F("R290FixedRun")] = HeatPump.Status.Contactor52C; }  // Only Applies to multi-compressor units e.g. R290
-  if (HeatPump.SVCPopulated || HeatPump.Status.TH33 != 0) { doc[F("TH33")] = HeatPump.Status.TH33; }
+  // Service code values: null until the unit has answered that code, which Home Assistant shows as Unknown. Some units (FTC4, small SUZ) never answer.
+  // Leaving the key out logs a template warning or error on every report, and SVCPopulated only means every code has been asked for, so it let a false 0 through (#97)
+  AddServiceValue(doc, F("CompOpTimes"), 3, HeatPump.Status.CompOpTimes);
+  AddServiceValue(doc, F("LiquidTemp"), 5, HeatPump.Status.LiquidTemp);
+  AddServiceValue(doc, F("TH4Discharge"), 4, HeatPump.Status.TH4Discharge);
+  AddServiceValue(doc, F("Superheat"), 12, HeatPump.Status.Superheat);
+  AddServiceValue(doc, F("Subcool"), 13, HeatPump.Status.Subcool);
+  AddServiceValue(doc, F("TH8HeatSink"), 10, HeatPump.Status.TH8HeatSink);
+  AddServiceValue(doc, F("TH6Pipe"), 7, HeatPump.Status.TH6Pipe);
+  AddServiceValue(doc, F("TH32Pipe"), 6, HeatPump.Status.TH32Pipe);
+  AddServiceValue(doc, F("Fan1RPM"), 19, HeatPump.Status.Fan1RPM);
+  AddServiceValue(doc, F("Fan2RPM"), 20, HeatPump.Status.Fan2RPM);
+  AddServiceValue(doc, F("LEVA"), 22, HeatPump.Status.LEVA);
+  AddServiceValue(doc, F("LEVB"), 23, HeatPump.Status.LEVB);
+  AddServiceValue(doc, F("LEVC"), 24, HeatPump.Status.LEVC);  // Only Applies to multi-compressor units e.g. R290
+  //AddServiceValue(doc, F("R290FixedRun"), 54, HeatPump.Status.Contactor52C);  // Only Applies to multi-compressor units e.g. R290. Code 54 is outside ServiceCodesAnswered (0-31)
+  AddServiceValue(doc, F("TH33"), 8, HeatPump.Status.TH33);
 
   doc[F("HB_ID")] = Heart_Value;
 

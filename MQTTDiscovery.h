@@ -2358,7 +2358,7 @@ const char MQTT_SENSOR_VALUE_TEMPLATE[][154] PROGMEM = {
   "{{ value_json.Booster2 }}",
   "{{ value_json.Instant_CoP }}",
   "{{ value_json.LiquidTemp }}",
-  "{{ value_json.CompOpTimes|int *100 }}",
+  "{{ None if value_json.CompOpTimes is none else value_json.CompOpTimes|int *100 }}",  // null until the service code is answered, |int raises an error on it
   "{{ value_json.TH4Discharge }}",
   "{{ value_json.Subcool }}",
   "{{ value_json.TH8HeatSink }}",
