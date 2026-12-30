@@ -286,6 +286,7 @@ public:
   uint8_t PrepareTxCommand(uint8_t *Buffer);
   void EncodePower(uint8_t Power);
   void EncodeControlMode(uint8_t ControlMode, uint8_t Zone);
+  void EncodeControlModes(uint8_t ControlModeZ1, uint8_t ControlModeZ2);
   void EncodeDHWMode(uint8_t HotWaterMode);
   void EncodeDHWSetpoint(float HotWaterSetpoint);
   void EncodeRoomThermostat(float Setpoint, uint8_t ControlMode, uint8_t Zone);

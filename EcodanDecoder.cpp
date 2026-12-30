@@ -1229,6 +1229,15 @@ void ECODANDECODER::EncodeControlMode(uint8_t ControlMode, uint8_t Zone) {
 }
 
 
+// Both zones in one message, for a change between heating and cooling: the zones cannot be in different directions
+void ECODANDECODER::EncodeControlModes(uint8_t ControlModeZ1, uint8_t ControlModeZ2) {
+  TxMessage.Payload[0] = TX_MESSAGE_BASIC;
+  TxMessage.Payload[1] = SET_HEATING_CONTROL_MODE_Z1 | SET_HEATING_CONTROL_MODE_Z2;
+  TxMessage.Payload[6] = ControlModeZ1;
+  TxMessage.Payload[7] = ControlModeZ2;
+}
+
+
 void ECODANDECODER::EncodePower(uint8_t Power) {
   TxMessage.Payload[0] = TX_MESSAGE_BASIC;
   TxMessage.Payload[1] = SET_SYSTEM_POWER;
