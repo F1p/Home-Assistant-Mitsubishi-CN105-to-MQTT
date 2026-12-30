@@ -167,6 +167,17 @@ The bridge hands control back to the Onboard Compensation Curve as soon as the f
 
 The letdown only starts if DHW flow following was running during that hot water run, so a very short run (under 30 seconds) does not start it. It needs Zone 1 in Heating Flow mode and the Onboard Compensation Curve active for Zone 1. If only Zone 2's curve is active, control is handed straight back to the compensation curve when hot water ends.
 
+## Curve letdown
+
+When the Onboard Compensation Curve drops (the end of a boost, a night setback, a change of offset) while the flow is still warm, writing the new value straight away can leave the flow more than 2.0C above it, and the FTC stops the outdoor unit. Instead, the bridge drops the setpoint in one step to **1.5C below** the actual flow, then follows the flow down, staying just inside the 2.0C stop limit the whole way.
+
+* **Starts** when the curve drops by 0.5C or more and the flow is more than 1.0C above the new value. Smaller changes are written straight away, as before
+* **Finishes** when the flow is within 1.0C of the curve
+* **Hands over to normal following** if the flow has not fallen another 0.5C in 20 minutes, or after 60 minutes. This is expected where the compressor is already at its minimum output. If the setpoint is then above the curve + Max Flow Overshoot it is lowered to that value, and the FTC may stop the outdoor unit
+* If the outdoor unit stops within 90 seconds of a letdown write twice, 1.0C is used in place of 1.5C until the bridge restarts
+
+It needs Short Cycle Protection on, Zone 1 in Heating Flow mode and the Onboard Compensation Curve active for Zone 1. If anti-stop flow following is already running when the curve drops, that carries on first and the letdown starts when it ends.
+
 ## 5. Short cycle lockout
 
 **Detection.** The bridge times the gap between each compressor stop and the next (stops that happen during a defrost are ignored). When the last two of those gaps add up to **less than 20 minutes** (an average of under 10 minutes between stops, so more than 6 stops an hour) a short cycle is declared. The check is made once each time the compressor stops (and once when you switch Short Cycle Protection on, using the last two periods already recorded). The *Short Cycle Reason* is recorded and the status published even while the switch is off, but the lockout itself only happens when the switch is on.
@@ -215,6 +226,7 @@ The **Short Cycle Protection State** sensor shows one of the following. If more 
 | Short Cycle Lockout Active | Space heating and cooling are prohibited while the lockout runs |
 | Post DHW Flow Temperature Letdown Active | The flow setpoint is being held 0.5C below the flow after hot water |
 | DHW Flow Temperature Following Active | The flow setpoint is following the flow temperature during hot water |
+| Curve Flow Temperature Letdown Active (+1.5C) | The curve has dropped and the setpoint is following the flow down to it. The figure is how far it still is above the curve |
 | Anti-Stop Flow Temperature Following Active (+1.5C) | The setpoint is currently this far above its starting point. `, at floor` is added when the floor ceiling applies |
 | Inactive | Short Cycle Protection is on, nothing is running |
 | Disabled | Short Cycle Protection is off |

@@ -83,7 +83,7 @@
 
 #endif  // ESP8266 || ESP32
 
-String FirmwareVersion = "7.1.7";
+String FirmwareVersion = "7.1.8";
 String LatestFirmwareVersion;
 
 // Language for OTA Check
@@ -227,6 +227,26 @@ int FloorHzNow = 0;          // Learned floor for the current outdoor temperatur
 bool FloorRunEnded = false;  // Room satisfied during a floor run: stop following until the next compressor start
 float FollowOffset = 0;      // Current Zone 1 FSP offset above the curve / user target, from flow following (C)
 uint8_t FollowLowReads = 0;  // Consecutive reads at or below FOLLOW_STEP_DOWN_ERR (persistence before a downward write)
+
+// -- Curve Letdown -- //
+// Used when the Zone 1 Comp Curve drops (end of a boost, setback, room influence) while the flow is still warm. Nothing here is a flow temperature, frequency, outdoor
+// temperature or time to cool: those differ with unit size, emitters and water volume. Only the FTC's +2.0C rule, the 0.5C sensor step and the measured flow are used.
+const float LETDOWN_GAP = 1.5;                        // The FSP is held this far below the highest recent flow: one 0.5C sensor step inside the FTC's +2.0C stop
+const float LETDOWN_MIN_DROP = 0.5;                   // Smaller curve changes (normal weather drift) are written straight away, as before
+const unsigned long LETDOWN_STALL_MS = 1200000;       // Hand over to normal following after 20 min without the flow falling another 0.5C (compressor at its minimum)
+const unsigned long LETDOWN_MAX_MS = 3600000;         // ...or after 60 min in total
+const unsigned long LETDOWN_STOP_WINDOW_MS = 90000;   // An outdoor unit stop this soon after a letdown write counts against LETDOWN_GAP
+bool CurveLetdownActive = false;
+float LetdownGapNow = LETDOWN_GAP;  // Drops to FOLLOW_MARGIN until the next reboot if this unit has stopped twice straight after a letdown write
+uint8_t LetdownStops = 0;
+float LetdownStartFSP = 0;             // FSP when the letdown started: the overshoot cap is counted from here until it ends
+float LetdownLowest = 0;               // Lowest "highest recent flow" so far, to measure progress
+unsigned long LetdownStartMs = 0;
+unsigned long LetdownProgressMs = 0;
+unsigned long LetdownWriteMs = 0;
+float FlowHighNow = 0;                 // Highest flow in the current / previous 90s, so a flow reading flickering between two 0.5C steps does not cause writes
+float FlowHighPrev = 0;
+unsigned long FlowHighMs = 0;
 
 int lastResetDay = -1;
 const int OAT_Window_Size = 300;
@@ -455,6 +475,9 @@ void post_dhw_flow_follower(void);
 void ReleaseFlowFollowing(void);
 void LearnFloor(void);
 void HeatingFlowFollower(void);
+bool HeatingFollowGate(void);
+bool CurveLetdownNeeded(void);
+void StartCurveLetdown(void);
 void LoadFloorTable(void);
 void SaveFloorTable(void);
 int EffectiveFloorHz(float oat);
@@ -1819,6 +1842,7 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
     HeatPump.SetFlowSetpoint(Payload.toFloat(), HeatPump.Status.HeatingControlModeZ1, ZONE1);
     FlowFollowingActive = false;
     Flow_Inc_Count = 0;  // A user setpoint replaces any following offset
+    CurveLetdownActive = false;
     FollowOffset = 0;
     FlowTemp_Target = Payload.toFloat();  // ...and is the value restored after following
     write_thermostats();
@@ -3077,6 +3101,7 @@ void ActiveControlReport(void) {
   doc[F("ShortCycleProtectionEnabled")] = unitSettings.shortcycleprotectionenabled ? 1 : 0;
 
   if (FlowFollowingActive || Flow_Inc_Count > 0) { CycleProtectionStatus = "Anti-Stop Flow Temperature Following Active (+" + String(FollowOffset, 1) + "C" + (AtFloorNow && unitSettings.floor_allowance > unitSettings.max_flow_overshoot ? ", at floor" : "") + ")"; }
+  if (CurveLetdownActive) { CycleProtectionStatus = "Curve Flow Temperature Letdown Active (+" + String(FollowOffset, 1) + "C)"; }
   if (DHWFlowFollowingActive) { CycleProtectionStatus = "DHW Flow Temperature Following Active"; }
   if (PostDHWTimer) { CycleProtectionStatus = "Post DHW Flow Temperature Letdown Active"; }  // After the DHW line, so it takes over once Hot Water has ended
   if (ShortCycleProtectionActive) { CycleProtectionStatus = "Short Cycle Lockout Active"; }
@@ -3096,6 +3121,7 @@ void ActiveControlReport(void) {
   doc[F("FlowTemp_Target")] = FlowTemp_Target;
   doc[F("FlowIncrementCounter")] = Flow_Inc_Count;
   doc[F("FollowOffset")] = roundToOneDecimal(FollowOffset);
+  doc[F("LetdownGap")] = roundToOneDecimal(LetdownGapNow);  // 1.5, or 1.0 if this unit has stopped twice straight after a letdown write
   doc[F("LearnedFloorHz")] = FloorHzNow;  // 0 = not yet learned for the current outdoor temperature
   doc[F("AtFloor")] = AtFloorNow ? 1 : 0;
   doc[F("FloorAllowance")] = unitSettings.floor_allowance;
@@ -3401,7 +3427,10 @@ void post_dhw_flow_follower(void) {
     CalculateCompCurve();  // Write the Comp Curve flow setpoint back
     // CalculateCompCurve() skips its write while DHWActive is still set from the previous read cycle (0x05 is read after 0x26), and returns early in the defrost window.
     // This only runs once, so make sure the curve is written here, otherwise the FSP stays at the DHW value until the next 5 min recalculation (#95)
-    if (unitSettings.z1_active && Z1_CurveFSP > 0 && fabsf(Z1_CurveFSP - HeatPump.Status.Zone1FlowTemperatureSetpoint) >= 0.05f) {
+    if (!CurveLetdownActive && CurveLetdownNeeded()) {  // Safety cap reached with the flow still above the FTC stop band: carry on as a curve letdown
+      StartCurveLetdown();
+      HeatingFlowFollower();
+    } else if (!CurveLetdownActive && unitSettings.z1_active && Z1_CurveFSP > 0 && fabsf(Z1_CurveFSP - HeatPump.Status.Zone1FlowTemperatureSetpoint) >= 0.05f) {
       HeatPump.SetFlowSetpoint(Z1_CurveFSP, HeatPump.Status.HeatingControlModeZ1, ZONE1);
       write_thermostats();
       HeatPump.Status.Zone1FlowTemperatureSetpoint = Z1_CurveFSP;  // Optimistic, the FTC is slow to report it back
@@ -3425,6 +3454,11 @@ void post_dhw_flow_follower(void) {
 // Ends Anti-Stop flow following once the compressor has stopped. Hands Zone 1 back to the Comp Curve value when the curve is driving it, otherwise to the setpoint
 // captured when following began. Z1_CurveFSP is recalculated every 5 min even while CalculateCompCurve() is blocked by Flow_Inc_Count, so it is current.
 void ReleaseFlowFollowing(void) {
+  if (CurveLetdownActive) {
+    CurveLetdownActive = false;
+    // Self-check: if this outdoor unit stops straight after a letdown write, twice, it does not tolerate the smaller margin. Use the normal one until the next reboot
+    if (millis() - LetdownWriteMs < LETDOWN_STOP_WINDOW_MS && ++LetdownStops >= 2) { LetdownGapNow = FOLLOW_MARGIN; }
+  }
   if (Flow_Inc_Count == 0) { return; }
   float RestoreFSP = unitSettings.z1_active ? Z1_CurveFSP : FlowTemp_Target;
   if (RestoreFSP > 0) {                                                                 // Never write a zero/unset setpoint back to the FTC
@@ -3554,6 +3588,30 @@ bool GetZ1Room(float& room, float& setpoint) {
   return (room > 0 && setpoint > 0);  // Not saved, 0 until supplied after a reboot
 }
 
+// Zone 1 heating in fixed flow with the outdoor unit running and Short Cycle Protection on: the conditions for anti-stop flow following and the curve letdown
+bool HeatingFollowGate(void) {
+  return HeatPump.Status.HasAnsweredDips && HeatPump.Status.CompressorFrequency > 0 && HeatPump.Status.Zone1FlowTemperatureSetpoint > 0
+         && (HeatPump.Status.SystemOperationMode == 2 || HeatPump.Status.SystemOperationMode == 3)
+         && HeatPump.Status.HeatCool == 0 && HeatPump.Status.HeatingControlModeZ1 == 1
+         && unitSettings.shortcycleprotectionenabled && !PostDHWTimer;
+}
+
+// True when writing the Comp Curve now would leave the flow close to, or past, the FTC's +2.0C stop. Small curve changes are not affected.
+bool CurveLetdownNeeded(void) {
+  if (!HeatingFollowGate() || !unitSettings.z1_active || Z1_CurveFSP <= 0 || FloorRunEnded) { return false; }  // Floor run ended: the stop is wanted
+  return (HeatPump.Status.Zone1FlowTemperatureSetpoint - Z1_CurveFSP >= LETDOWN_MIN_DROP - 0.05f)
+         && (ControlFlowTemperature() - Z1_CurveFSP > FOLLOW_MARGIN + 0.05f);
+}
+
+void StartCurveLetdown(void) {
+  CurveLetdownActive = true;
+  Flow_Inc_Count = 1;  // Blocks the Comp Curve write, as anti-stop following does. HeatingFlowFollower() tracks the curve until the letdown ends
+  LetdownStartFSP = HeatPump.Status.Zone1FlowTemperatureSetpoint;
+  LetdownLowest = 0;  // Set on the first pass
+  LetdownStartMs = LetdownProgressMs = millis();
+  DEBUG_PRINTLN(F("Curve letdown started"));
+}
+
 // Anti-Stop flow following for Zone 1, heating, fixed flow. Called once per completed FTC read (after LearnFloor), and from loop() on each new higher flow temperature.
 // Writes an absolute FSP target (flow - FOLLOW_MARGIN) between the base (curve, or the user's FSP when the curve is off) and a ceiling:
 //   - not at floor: base + max_flow_overshoot (as 7.1.2), so the FTC is still pushed to reduce frequency
@@ -3563,13 +3621,25 @@ bool GetZ1Room(float& room, float& setpoint) {
 // Flow_Inc_Count keeps its 7.1.2 meaning for the rest of the code: > 0 while following (blocks CalculateCompCurve writes,
 // ReleaseFlowFollowing at the compressor stop hands back to the base).
 void HeatingFlowFollower(void) {
-  bool gate = HeatPump.Status.HasAnsweredDips && HeatPump.Status.CompressorFrequency > 0 && HeatPump.Status.Zone1FlowTemperatureSetpoint > 0
-              && (HeatPump.Status.SystemOperationMode == 2 || HeatPump.Status.SystemOperationMode == 3)
-              && HeatPump.Status.HeatCool == 0 && HeatPump.Status.HeatingControlModeZ1 == 1
-              && unitSettings.shortcycleprotectionenabled && !PostDHWTimer;
-  if (!gate) {
+  if (!HeatingFollowGate()) {
     FollowLowReads = 0;
+    if (CurveLetdownActive && HeatPump.Status.CompressorFrequency > 0) {  // Hot water, mode change, switched off... A compressor stop is left to ReleaseFlowFollowing()
+      CurveLetdownActive = false;
+      Flow_Inc_Count = 0;  // Let the Comp Curve write again
+      FollowOffset = 0;
+      FlowFollowingActive = false;
+    }
     return;
+  }
+
+  // Highest flow of the last 90 - 180s
+  const float FlowRead = ControlFlowTemperature();
+  if (millis() - FlowHighMs >= 90000) {
+    FlowHighPrev = (millis() - FlowHighMs >= 180000) ? FlowRead : FlowHighNow;  // Stale (not called for a while): start again
+    FlowHighNow = FlowRead;
+    FlowHighMs = millis();
+  } else if (FlowRead > FlowHighNow) {
+    FlowHighNow = FlowRead;
   }
   if (cmd_queue_length > 0 || WriteInProgress) { return; }  // Never stack writes or work from a setpoint the FTC has not acknowledged
 
@@ -3582,7 +3652,10 @@ void HeatingFlowFollower(void) {
   if (base <= 0) { return; }
   // Not following: start from the current FSP if it is above the curve (a pending curve drop stays CalculateCompCurve's job, as 7.1.2).
   // Following: a curve rise lifts the base, a curve drop does not.
-  if (Flow_Inc_Count == 0) {
+  // Curve letdown: the base is the curve itself, up or down.
+  if (CurveLetdownActive) {
+    FollowBase = base;
+  } else if (Flow_Inc_Count == 0) {
     FollowBase = (fsp > base) ? fsp : base;
   } else if (base > FollowBase) {
     FollowBase = base;
@@ -3599,8 +3672,30 @@ void HeatingFlowFollower(void) {
     }
   }
 
+  // Curve letdown: finished once the flow is back in the normal following range of the curve, or handed over to normal following when the flow has stopped falling
+  const float FlowHigh = (FlowHighPrev > FlowHighNow) ? FlowHighPrev : FlowHighNow;
+  bool letdownDone = false;
+  bool letdownTimeout = false;
+  if (CurveLetdownActive) {
+    if (LetdownLowest <= 0) { LetdownLowest = FlowHigh; }
+    if (FlowHigh <= LetdownLowest - 0.45f) {
+      LetdownLowest = FlowHigh;
+      LetdownProgressMs = millis();
+    }
+    letdownTimeout = (millis() - LetdownProgressMs >= LETDOWN_STALL_MS) || (millis() - LetdownStartMs >= LETDOWN_MAX_MS);
+    letdownDone = (FlowHigh - base <= FOLLOW_MARGIN + 0.05f);
+    if (letdownDone) { letdownTimeout = false; }
+    if (letdownDone || letdownTimeout || FloorRunEnded) {
+      CurveLetdownActive = false;
+      DEBUG_PRINTLN(letdownTimeout ? F("Curve letdown timed out, normal following") : F("Curve letdown finished"));
+    }
+  }
+
   // Ceiling
   float ceiling = FollowBase + unitSettings.max_flow_overshoot;
+  if (CurveLetdownActive && LetdownStartFSP + unitSettings.max_flow_overshoot > ceiling) {
+    ceiling = LetdownStartFSP + unitSettings.max_flow_overshoot;  // Counted from the old setpoint until the letdown ends
+  }
   if (FloorRunEnded) {
     ceiling = base;
   } else if (floorMode && AtFloorNow) {
@@ -3610,7 +3705,7 @@ void HeatingFlowFollower(void) {
       if (floorCeiling > maxAllowed) { floorCeiling = maxAllowed; }
     }
     if (floorCeiling > ceiling) { ceiling = floorCeiling; }
-  } else if (fsp > ceiling) {
+  } else if (fsp > ceiling && !letdownTimeout) {
     ceiling = fsp;  // Left the floor with the FSP above the normal cap: hold, do not pull it down
   }
 
@@ -3632,6 +3727,23 @@ void HeatingFlowFollower(void) {
   } else if (fastRise) {  // No time for steps: go above the flow
     target = flow + FOLLOW_FAST_LEAD;
     FollowLowReads = 0;
+  } else if (CurveLetdownActive) {
+    // Ride just inside the FTC's stop limit: the largest drop the unit can be given is what makes it reduce frequency, small steps hardly do.
+    // While the flow is still climbing (e.g. just after a defrost) keep the normal margin.
+    const float gap = (FlowHighPrev > 0 && flow > FlowHighPrev + 0.05f) ? FOLLOW_MARGIN : LetdownGapNow;
+    const float follow = FlowHigh - gap;
+    if (HeatPump.Status.Defrost != 0) {
+      target = fsp;  // The flow is about to fall by itself
+    } else if (err >= LetdownGapNow + 0.45f) {
+      target = flow - gap;  // One sensor step from the stop: move up with the flow
+    } else if (follow <= fsp - 0.45f || (fsp > base && follow <= base)) {
+      target = follow;  // Raised to the curve below if it is lower
+    }
+    FollowLowReads = 0;
+  } else if (letdownDone) {
+    target = base;
+  } else if (letdownTimeout) {
+    target = fsp;  // Keep running where it is, unless that is above the user's Max Flow Overshoot
   } else if (err >= FOLLOW_STEP_UP_ERR - 0.05f) {  // Approaching the +2.0C stop: follow up
     target = flow - FOLLOW_MARGIN;
     FollowLowReads = 0;
@@ -3656,11 +3768,12 @@ void HeatingFlowFollower(void) {
     write_thermostats();
     HeatPump.Status.Zone1FlowTemperatureSetpoint = target;  // Optimistic, the FTC is slow to report it back
     fsp = target;
+    if (CurveLetdownActive) { LetdownWriteMs = millis(); }
   }
 
   FollowOffset = fsp - FollowBase;
   if (FollowOffset < 0.05f) { FollowOffset = 0; }
-  Flow_Inc_Count = (FollowOffset > 0) ? (int)ceilf(FollowOffset / 0.5f) : 0;
+  Flow_Inc_Count = (FollowOffset > 0) ? (int)ceilf(FollowOffset / 0.5f) : (CurveLetdownActive ? 1 : 0);
   FlowFollowingActive = (Flow_Inc_Count > 0);
 }
 
@@ -3794,9 +3907,14 @@ void CalculateCompCurve(void) {
 
     // Write the Flow Setpoints to Heat Pump. The curve is in 0.1C steps: compared with a tolerance, so a value the FTC reports back slightly differently is not rewritten every 5 min (#99)
     if (unitSettings.z1_active && !PostDHWTimer && Flow_Inc_Count == 0 && HeatPump.Status.DHWActive != 1 && fabsf(Z1_CurveFSP - HeatPump.Status.Zone1FlowTemperatureSetpoint) >= 0.05f) {  // Not during the post DHW follow window
-      HeatPump.SetFlowSetpoint(Z1_CurveFSP, HeatPump.Status.HeatingControlModeZ1, ZONE1);
-      write_thermostats();
-      HeatPump.Status.Zone1FlowTemperatureSetpoint = Z1_CurveFSP;
+      if (CurveLetdownNeeded()) {
+        StartCurveLetdown();  // Writing the curve now would stop the outdoor unit: let the flow down to it first
+        HeatingFlowFollower();
+      } else {
+        HeatPump.SetFlowSetpoint(Z1_CurveFSP, HeatPump.Status.HeatingControlModeZ1, ZONE1);
+        write_thermostats();
+        HeatPump.Status.Zone1FlowTemperatureSetpoint = Z1_CurveFSP;
+      }
     }
     if (unitSettings.z2_active && HeatPump.Status.Has2Zone && !HeatPump.Status.Simple2Zone && fabsf(Z2_CurveFSP - HeatPump.Status.Zone2FlowTemperatureSetpoint) >= 0.05f) {  // User must have Complex 2 zone to set different flow temp in different zones
       HeatPump.SetFlowSetpoint(Z2_CurveFSP, HeatPump.Status.HeatingControlModeZ2, ZONE2);

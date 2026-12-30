@@ -524,6 +524,7 @@ The Home Assistant **Short Cycle Protection State** sensor shows what is running
 | Short Cycle Lockout Active | Space heating and cooling are prohibited |
 | Post DHW Flow Temperature Letdown Active | Setpoint held 0.5C below the flow after hot water |
 | DHW Flow Temperature Following Active | Setpoint following the flow during hot water |
+| Curve Flow Temperature Letdown Active (+1.5C) | The curve has dropped and the setpoint is following the flow down to it |
 | Anti-Stop Flow Temperature Following Active (+1.5C) | The setpoint is this far above its starting point. `, at floor` is added when the floor ceiling applies |
 | Inactive | Short Cycle Protection is on, nothing is running |
 | Disabled | Short Cycle Protection is off |
