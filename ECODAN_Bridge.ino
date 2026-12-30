@@ -3387,7 +3387,8 @@ void dhw_flow_follower() {
   if (DHWMode && HeatPump.Status.DHWActive == 1 && HeatPump.Status.HeatingControlModeZ1 == 1 && unitSettings.shortcycleprotectionenabled && unitSettings.z1_active) {
     if (!DHWFlowFollowingActive) { DHWFollowFSP = HeatPump.Status.Zone1FlowTemperatureSetpoint; }  // First tick of this run: start from the current FSP
     float Target = ControlFlowTemperature();  // The flow the FTC compares with the FSP: Zone 1 flow (THW6) with a Mixing Tank, which does not rise with the DHW flow (#95)
-    if (Target > 0 && cmd_queue_length == 0 && fabsf(Target - DHWFollowFSP) >= DHW_Follow_Min_Change - 0.05f) {
+    // Not during a defrost: the flow falls by more than the threshold on every tick, so it would write (and pause the reads) every time, for a flow that is about to recover
+    if (Target > 0 && HeatPump.Status.Defrost == 0 && cmd_queue_length == 0 && fabsf(Target - DHWFollowFSP) >= DHW_Follow_Min_Change - 0.05f) {
       HeatPump.SetFlowSetpoint(Target, HEATING_CONTROL_MODE_FLOW_TEMP, ZONE1);
       write_thermostats();
       HeatPump.Status.Zone1FlowTemperatureSetpoint = Target;  // Optimistic, the FTC is slow to report it back

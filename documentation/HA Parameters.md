@@ -155,7 +155,7 @@ The setpoint is handed back when the compressor stops, the same as for heating.
 
 ## 3. DHW flow following
 
-While hot water is being heated the flow temperature rises far above the heating setpoint. When the FTC switched back to space heating, the flow would be more than 2.0C above the setpoint and the outdoor unit would stop. To prevent this, every **30 seconds** during hot water the bridge sets the Zone 1 flow setpoint to the actual flow temperature.
+While hot water is being heated the flow temperature rises far above the heating setpoint. When the FTC switched back to space heating, the flow would be more than 2.0C above the setpoint and the outdoor unit would stop. To prevent this, every **30 seconds** during hot water the bridge sets the Zone 1 flow setpoint to the actual flow temperature. It pauses during a defrost.
 
 This only happens when Zone 1 is in Heating Flow mode and the Onboard Compensation Curve is active for Zone 1 or Zone 2.
 
