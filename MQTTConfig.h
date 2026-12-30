@@ -670,7 +670,7 @@ void readSettingsFromConfig() {
     wifiManager.setConfigPortalBlocking(false);             // Non-Blocking portal
     wifiManager.setBreakAfterConfig(true);                  // Saves settings, even if WiFi Fails
     wifiManager.setSaveConfigCallback(saveConfigCallback);  // Set config save callback
-    wifiManager.setAPClientCheck(true);                     // Avoid timeout if client connected to softap
+    wifiManager.setAPClientCheck(false);                    // Time out 10 min after the portal page was last used. A device that has only joined the AP does not keep it open
     wifiManager.setWebServerCallback(bindServerCallback);   // Callback for the webhook route
     wifiManager.setConnectTimeout(15);                      // Set WiFi Connection Timeout
 
@@ -1384,13 +1384,15 @@ void readSettingsFromConfig() {
   void handleMQTTState() {
     if (!MQTTClient1.connected()) {
 #ifdef ARDUINO_M5STACK_ATOMS3                      // Define the M5Stack LED
-      if (!wifiManager.getConfigPortalActive()) {  // Not got config portal open, change to orange:
-        myLED.setPixel(0, L_ORANGE, 1);            // set the LED colour and show it
+      if (!wifiManager.getConfigPortalActive() && WiFi.status() == WL_CONNECTED) {  // Not got config portal open, change to orange. Without WiFi it stays red
+        myLED.setPixel(0, L_ORANGE, 1);                                             // set the LED colour and show it
       }
 #endif
-#ifdef ESP8266                          // Define the Witty ESP8266 Ports
-      analogWrite(Green_RGB_LED, 30);   // Green LED on, 25% brightness
-      digitalWrite(Red_RGB_LED, HIGH);  // Add the Red LED to the Green LED = Orange
+#ifdef ESP8266                                                                      // Define the Witty ESP8266 Ports
+      if (!wifiManager.getConfigPortalActive() && WiFi.status() == WL_CONNECTED) {  // Without WiFi it stays red
+        analogWrite(Green_RGB_LED, 30);                                             // Green LED on, 25% brightness
+        digitalWrite(Red_RGB_LED, HIGH);                                            // Add the Red LED to the Green LED = Orange
+      }
 #endif
       MQTTReconnect();
       delay(10);

@@ -54,6 +54,7 @@
 #include <HTTPUpdate.h>
 #include <WiFiClientSecure.h>
 #include "HttpsOTAUpdate.h"
+#include <esp_wifi.h>
 
 #ifdef ARDUINO_WT32_ETH01
 #include <Arduino.h>
@@ -422,6 +423,8 @@ void HeatPumpQuerySVCEngine(void);
 void TriggerStateMachines(void);
 void HandleReconnection(void);
 void RebootBridge(void);
+bool RestartAllowed(unsigned long OverdueFor);
+void MQTTWatchdog(void);
 void SaveSCMIntent(void);
 void ExitShortCycleLockout(bool WriteToFTC);
 void SaveDHWBoostState(void);
@@ -490,6 +493,12 @@ const unsigned long ENERGY_MAX_SAMPLE_MS = 60000;  // Longest interval the energ
 unsigned long buttonPressStartTime = 0;            // variable for comparing millis counter
 unsigned long lastBlinkTime = 0;                   // variable for comparing millis counter
 unsigned long PortalRetryMillis = 0;               // Last STA retry while the config portal is open
+unsigned long PortalNoClientMillis = 0;            // Last time the config portal AP had no device joined
+#define PORTAL_CLIENT_GRACE 300000UL               // A device on the portal AP holds off the saved WiFi retry for this long, then retries carry on around it
+#define MQTT_WIFI_RESET_FIRST 300000UL             // WiFi connected but no MQTT broker for 5 min: reconnect the WiFi
+#define MQTT_WIFI_RESET_REPEAT 900000UL            // ...and every 15 min after that
+#define MQTT_RESTART_AFTER 3600000UL               // Still no broker after 60 min: restart, once (only if a broker has been connected since boot)
+#define RESTART_HOLD_MAX 7200000UL                 // Longest an automatic restart waits for a lockout, DHW boost or write to finish
 bool buttonWasPressed = false;
 bool ledState = false;
 int FTCLoopSpeed, CPULoopSpeed;  // variable for holding loop time in ms
@@ -538,7 +547,9 @@ static bool eth_connected = false;
 #define ROAM_WEAK_RSSI -70            // Au-dessus : signal correct, aucun scan
 #define ROAM_MIN_GAIN 8               // Gain minimum (dB) pour changer de borne
 #define ROAM_UNLOCK_AFTER 30000UL     // Borne choisie injoignable depuis 30 s : on accepte n'importe quelle borne
+#define ROAM_CLEAR_LOCK_EVERY 2000UL  // Connected with the AP lock still saved: interval between attempts to clear it
 unsigned long RoamLastCheck = 0;
+unsigned long RoamLockMillis = 0;  // Last roam, unlock or lock clearing attempt
 bool RoamScanRunning = false;
 bool RoamBssidLocked = false;
 unsigned long RoamCount = 0;  // Number of WiFi reconnection attempts launched by the roam code (AP change + unlock)
@@ -548,10 +559,19 @@ String RoamPSK = "";
 
 
 
+#if defined(ESP32) && !defined(ARDUINO_WT32_ETH01)
+bool ClearSavedAPLock(void);
+#endif
+
 void setup() {
   LatestFirmwareVersion = FirmwareVersion;
 
   WiFi.mode(WIFI_STA);         // explicitly set mode, esp defaults to STA+AP
+#if defined(ESP32) && !defined(ARDUINO_WT32_ETH01)
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);  // Join the strongest AP with the network name, not the first one found
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+  ClearSavedAPLock();  // A restart with a roam lock saved would otherwise only ever try that one AP
+#endif
   DEBUGPORT.begin(DEBUGBAUD);  // Start Debug
 
   HEATPUMP_STREAM.begin(SERIAL_BAUD, SERIAL_CONFIG, FTCCable_RxPin, FTCCable_TxPin);  // Rx, Tx
@@ -819,7 +839,7 @@ void loop() {
       myLED.setPixel(0, L_RED, 1);
 #endif
     }  // Oneshot to start the timer
-    if (millis() - wifipreviousMillis >= 300000) {
+    if (millis() - wifipreviousMillis >= 300000 && RestartAllowed(millis() - wifipreviousMillis - 300000)) {
 #ifdef ESP8266                          // Define the Witty ESP8266 Ports
       digitalWrite(Red_RGB_LED, HIGH);  // Flash the Red LED
       delay(500);
@@ -843,7 +863,9 @@ void loop() {
       myLED.brightness(0, 1);
       delay(500);
       myLED.brightness(LED_BRIGHT, 1);
-      ESP.restart();
+#endif
+#if defined(ESP32) && !defined(ARDUINO_WT32_ETH01)
+      ESP.restart();  // Every ESP32 WiFi board, not only the AtomS3
 #endif
     }  // Wait for 5 mins to try reconnects then force restart
 #if defined(ESP32) && !defined(ARDUINO_WT32_ETH01)
@@ -860,8 +882,11 @@ void loop() {
     myLED.setPixel(0, L_BLUE, 1);
 #endif
 #if defined(ESP32) && !defined(ARDUINO_WT32_ETH01)
-    // Saved WiFi and nobody on the portal AP: retry the saved network (any AP) every 60 s
-    if (wifiManager.getWiFiIsSaved() && WiFi.softAPgetStationNum() == 0 && millis() - PortalRetryMillis >= 60000UL) {
+    // Saved WiFi: retry the saved network (any AP) every 60 s. A device on the portal AP holds this off for 5 min only: the portal AP is open, so a phone used
+    // for the setup can join it by itself when the home WiFi drops, and used to block the retries (and the portal timeout) for as long as it stayed
+    if (WiFi.softAPgetStationNum() == 0) { PortalNoClientMillis = millis(); }
+    const unsigned long PortalClientFor = millis() - PortalNoClientMillis;
+    if (wifiManager.getWiFiIsSaved() && (PortalClientFor == 0 || PortalClientFor >= PORTAL_CLIENT_GRACE) && millis() - PortalRetryMillis >= 60000UL) {
       PortalRetryMillis = millis();
       DEBUG_PRINTLN(F("Config portal active, retrying saved WiFi"));
       WiFi.begin();
@@ -893,6 +918,9 @@ void loop() {
     WiFiOneShot = true;
     WiFiConnectedLastLoop = true;
   }
+
+  // -- MQTT Watchdog (WiFi connected, no broker) -- //
+  MQTTWatchdog();
 
 // -- Push Button Action Handler -- //
 //   Press < 5s    : Reboot
@@ -1200,6 +1228,64 @@ void loop() {
   // -- CPU Loop Time End -- //
   CPULoopSpeed = micros() - looppreviousMicros;  // Loop Speed End Monitor
   if (CPULoopSpeed > CPULoopSpeedMax) { CPULoopSpeedMax = CPULoopSpeed; }
+}
+
+
+// Automatic restarts wait for anything that would be lost by one. A Short Cycle lockout or DHW boost keeps the user's Server Control Mode + prohibits in memory
+// only, so a restart part way through would leave the zones prohibited with nothing to put them back.
+// OverdueFor: how long the restart has been due (ms). It goes ahead after RESTART_HOLD_MAX, as a heat pump link that is also down could hold it forever.
+bool RestartAllowed(unsigned long OverdueFor) {
+  if (OverdueFor >= RESTART_HOLD_MAX) { return true; }
+  if (ShortCycleProtectionActive || NormalHWBoostOperating == 1 || update_in_progress || shouldSaveConfig) { return false; }
+  if (HeatPump.Status.HasAnsweredDips && (cmd_queue_length > 0 || WriteInProgress)) { return false; }  // Writes are held until the first read cycle, so do not wait for them before it
+  return true;
+}
+
+// WiFi reports connected (or Ethernet), but no MQTT broker is. handleMQTTState only repeats the same connection, and the WiFi handler restarts on WiFi.status(),
+// which can stay at connected after the link has gone (the ESP32 core leaves it unchanged when the disconnect reason is AUTH_EXPIRE).
+// First the WiFi is reconnected. If there is still no broker after an hour the bridge restarts, but only if one has been connected since boot: with the broker
+// switched off for days that is a single restart, not one every hour.
+void MQTTWatchdog(void) {
+  static bool ConnectedSinceBoot = false;
+  static unsigned long LastPass = 0;
+  static unsigned long DownFor = 0;  // Counts only while the network is up, a WiFi loss has its own handling
+  static unsigned long NextWiFiReset = MQTT_WIFI_RESET_FIRST;
+
+  const unsigned long Now = millis();
+  const unsigned long Elapsed = Now - LastPass;
+  LastPass = Now;
+
+  const bool Broker1Set = strcmp(mqttSettings.hostname, "IPorDNS") != 0 && strcmp(mqttSettings.hostname, "") != 0;
+  const bool Broker2Set = strcmp(mqttSettings.hostname2, "IPorDNS") != 0 && strcmp(mqttSettings.hostname2, "") != 0;
+  const bool Connected = MQTTClient1.connected() || MQTTClient2.connected();
+  if (Connected) { ConnectedSinceBoot = true; }
+  if (Connected || (!Broker1Set && !Broker2Set)) {
+    DownFor = 0;
+    NextWiFiReset = MQTT_WIFI_RESET_FIRST;
+    return;
+  }
+#ifndef ARDUINO_WT32_ETH01
+  if (WiFi.status() != WL_CONNECTED || wifiManager.getConfigPortalActive()) { return; }
+#endif
+  if (DownFor < 0x7FFFFFFFUL) { DownFor += Elapsed; }
+
+  if (ConnectedSinceBoot && DownFor >= MQTT_RESTART_AFTER && RestartAllowed(DownFor - MQTT_RESTART_AFTER)) {
+    DEBUG_PRINTLN(F("No MQTT broker for 60 min, restarting"));
+    delay(200);
+    RebootBridge();
+  }
+#ifndef ARDUINO_WT32_ETH01
+  if (DownFor >= NextWiFiReset) {
+    NextWiFiReset = DownFor + MQTT_WIFI_RESET_REPEAT;
+    DEBUG_PRINTLN(F("WiFi connected but no MQTT broker, reconnecting WiFi"));
+#ifdef ESP8266
+    WiFi.reconnect();
+#else
+    WiFi.disconnect(false, false, 1000);  // Wait for the link to drop: begin() does nothing while still connected
+    WiFi.begin();                         // If this fails, the WiFi handler restarts the bridge after 5 min
+#endif
+  }
+#endif
 }
 
 
@@ -3912,7 +3998,27 @@ void HttpEvent(HttpEvent_t* event) {
 
 
 #if defined(ESP32) && !defined(ARDUINO_WT32_ETH01)
+// A roam locks the WiFi settings to one AP (BSSID + channel), and the ESP32 saves those settings to flash. WiFi.persistent(false) does not prevent that: it is
+// only read when the WiFi driver starts. So the lock is taken out of the saved settings again, once connected and at boot. The connection itself is not affected.
+// Returns false if the settings could not be read or written (e.g. a connection attempt is in progress).
+bool ClearSavedAPLock(void) {
+  wifi_config_t conf;
+  if (esp_wifi_get_config(WIFI_IF_STA, &conf) != ESP_OK) { return false; }
+  if (conf.sta.ssid[0] == 0) { return true; }                                                                                    // No WiFi saved
+  if (!conf.sta.bssid_set && conf.sta.channel == 0 && conf.sta.scan_method == WIFI_ALL_CHANNEL_SCAN) { return true; }  // Nothing to change, so no flash write
+  conf.sta.bssid_set = 0;
+  memset(conf.sta.bssid, 0, sizeof(conf.sta.bssid));
+  conf.sta.channel = 0;
+  conf.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+  conf.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+  return esp_wifi_set_config(WIFI_IF_STA, &conf) == ESP_OK;
+}
+
 void WiFiRoamHandler(bool JustConnected) {
+  if (RoamBssidLocked && millis() - RoamLockMillis >= ROAM_CLEAR_LOCK_EVERY) {  // Connected after a roam or an unlock
+    RoamLockMillis = millis();
+    if (ClearSavedAPLock()) { RoamBssidLocked = false; }
+  }
   if (JustConnected) {
     RoamLastCheck = millis() - ROAM_CHECK_INTERVAL + ROAM_FIRST_CHECK;
     RoamScanRunning = false;
@@ -3956,25 +4062,23 @@ void WiFiRoamHandler(bool JustConnected) {
     DEBUG_PRINT(F(" dBm -> "));
     DEBUG_PRINT(BestRSSI);
     DEBUG_PRINTLN(F(" dBm"));
-    WiFi.persistent(false);  // Le choix de borne reste en RAM : au redémarrage, connexion standard
     RoamCount++;
+    RoamBssidLocked = true;  // Cleared by ClearSavedAPLock() once connected
     WiFi.begin(RoamSSID.c_str(), RoamPSK.c_str(), TargetChannel, TargetBSSID);
-    WiFi.persistent(true);
-    RoamBssidLocked = true;
+    RoamLockMillis = millis();
     return;
   }
   WiFi.scanDelete();
 }
 
 void WiFiRoamUnlock(unsigned long DisconnectedFor) {
-  if (RoamBssidLocked && DisconnectedFor >= ROAM_UNLOCK_AFTER) {
-    RoamBssidLocked = false;
+  // Repeats every 30 s until connected (WiFiRoamHandler then clears RoamBssidLocked), in case an attempt does not start
+  if (RoamBssidLocked && DisconnectedFor >= ROAM_UNLOCK_AFTER && millis() - RoamLockMillis >= ROAM_UNLOCK_AFTER) {
     DEBUG_PRINTLN(F("WiFi roam: borne perdue, reconnexion sans verrouillage"));
-    WiFi.persistent(false);
     WiFi.disconnect(false, false);
     RoamCount++;
     WiFi.begin(RoamSSID.c_str(), RoamPSK.c_str());
-    WiFi.persistent(true);
+    RoamLockMillis = millis();
   }
 }
 #endif
