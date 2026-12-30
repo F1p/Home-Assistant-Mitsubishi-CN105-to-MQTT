@@ -428,6 +428,8 @@ void SaveDHWBoostState(void);
 void RestoreDHWBoostState(void);
 void RestoreServerControlMode(void);
 void ExitServerControlMode(void);
+void SetZoneProhibit(uint8_t Index, uint8_t OnOff);
+String ZoneClimateMode(uint8_t Zone, const String& Request);
 const char* SystemOperationModeText(void);
 void Zone1Report(void);
 void Zone2Report(void);
@@ -1301,6 +1303,81 @@ void ExitServerControlMode(void) {
   shouldSaveConfig = true;
 }
 
+// Zone prohibit set from a climate entity. Index is the position in the saved copies: 2 = Z1 Heating, 3 = Z1 Cooling, 4 = Z2 Heating, 5 = Z2 Cooling
+void SetZoneProhibit(uint8_t Index, uint8_t OnOff) {
+  const uint8_t Flags[4] = { TX_MESSAGE_SETTING_HEAT_Z1_INH_Flag, TX_MESSAGE_SETTING_COOL_Z1_INH_Flag, TX_MESSAGE_SETTING_HEAT_Z2_INH_Flag, TX_MESSAGE_SETTING_COOL_Z2_INH_Flag };
+  uint8_t* const Live[4] = { &HeatPump.Status.ProhibitHeatingZ1, &HeatPump.Status.ProhibitCoolingZ1, &HeatPump.Status.ProhibitHeatingZ2, &HeatPump.Status.ProhibitCoolingZ2 };
+  if (Index < 2 || Index > 5) { return; }
+  dhw_svc_pre[Index] = shortcycleprotection_svc_pre[Index] = OnOff;  // Keep the boost + lockout saved copies current
+  if (ShortCycleProtectionActive) { return; }                        // The lockout holds every zone prohibit on. The saved copy just changed is written when it ends
+  if (*Live[Index - 2] == OnOff) { return; }                         // Nothing to change
+  MQTTWriteReceived("MQTT Climate Mode Prohibit", 16);
+  HeatPump.SetProhibits(Flags[Index - 2], OnOff);
+  *Live[Index - 2] = OnOff;
+}
+
+// Mode command (heat / cool / off) from a zone climate entity (#97).
+// Off prohibits the zone in the direction the system is running, heat and cool remove that prohibit, matching how the entity works out its state (#88).
+// Prohibits only work in Server Control Mode, so without it Off is ignored, and heat / cool only change the direction.
+// Returns the Zone Operation Mode to change to, keeping the zone's type of control (Temperature, Flow or Compensation), or an empty string if there is nothing
+// to change. Already being in the direction asked for is not a change: writing the mode again would turn the Onboard Compensation Curve off.
+String ZoneClimateMode(uint8_t Zone, const String& Request) {
+  const bool Off = (Request == "off");
+  const bool Cool = (Request == "cool");
+  if (!Off && !Cool && Request != "heat") { return ""; }
+  if (!HeatPump.Status.HasAnsweredDips) { return ""; }            // A2W only, and the settings below are not known until the first read cycle is complete
+  if (Zone == 2 && !HeatPump.Status.Has2Zone) { return ""; }      // No Zone 2
+  if (Cool && !HeatPump.Status.HasCooling) {
+    DEBUG_PRINTLN(F("Climate mode ignored: cooling is not enabled on the FTC"));
+    return "";
+  }
+
+  // The user's Server Control Mode, not the temporary use of it by a DHW boost or a Short Cycle lockout
+  uint8_t UserSCM = HeatPump.Status.SvrControlMode;
+  if (NormalHWBoostOperating == 1) {
+    UserSCM = dhw_svc_pre[0];
+  } else if (ShortCycleProtectionActive) {
+    UserSCM = shortcycleprotection_svc_pre[0];
+  }
+  const uint8_t Heating = (Zone == 1) ? 2 : 4;  // Index of this zone's heating prohibit, cooling is the next one
+
+  if (Off) {
+    if (UserSCM) {
+      SetZoneProhibit(Heating + (HeatPump.Status.HeatCool == 1 ? 1 : 0), 1);
+    } else {
+      DEBUG_PRINTLN(F("Climate mode off ignored: needs Server Control Mode"));
+    }
+    return "";
+  }
+
+  const char* NewMode = "";
+  const uint8_t Current = (Zone == 1) ? HeatPump.Status.HeatingControlModeZ1 : HeatPump.Status.HeatingControlModeZ2;
+  if (Cool) {
+    switch (Current) {
+      case HEATING_CONTROL_MODE_ZONE_TEMP: NewMode = "Cooling Temperature"; break;
+      case HEATING_CONTROL_MODE_FLOW_TEMP: NewMode = "Cooling Flow"; break;
+      case HEATING_CONTROL_MODE_COMPENSATION: NewMode = "Cool Compensation"; break;
+      case HEATING_CONTROL_MODE_DRY_UP:
+        DEBUG_PRINTLN(F("Climate mode cool ignored: Dry Up is running"));
+        return "";
+    }
+  } else {
+    switch (Current) {
+      case HEATING_CONTROL_MODE_COOL_ZONE_TEMP: NewMode = "Heating Temperature"; break;
+      case HEATING_CONTROL_MODE_COOL_FLOW_TEMP: NewMode = "Heating Flow"; break;
+      case HEATING_CONTROL_MODE_COOL_COMPENSATION: NewMode = "Heating Compensation"; break;
+    }
+  }
+  if (NewMode[0] != 0 && Zone == 2 && HeatPump.Status.Simple2Zone) {  // Same interlock as the Zone 2 Operation Mode entity
+    DEBUG_PRINTLN(F("Climate mode ignored: Zone 2 cannot be changed on its own on this system"));
+    return "";
+  }
+
+  if (UserSCM) { SetZoneProhibit(Heating + (Cool ? 1 : 0), 0); }
+  if (NewMode[0] != 0) { HeatPump.Status.HeatCool = Cool ? 1 : 0; }  // Optimistic, until the FTC reports it, so an Off straight after prohibits the right direction
+  return NewMode;
+}
+
 void HandleConnectionAttempts(void) {
   if (!HeatPump.HeatPumpConnected() && !AC.HeatPumpConnected()) {
     if (Connection_attempt_counter > 20) {  // Request/Attempt disconnect if no reply
@@ -1520,6 +1597,17 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
     DEBUG_PRINTLN(F("********"));  // Never echo the web interface password to the debug port
   } else {
     DEBUG_PRINTLN(Payload.c_str());
+  }
+
+  // Zone climate entity mode (heat / cool / off): carries out the prohibit part, then continues below as the matching Zone Operation Mode command, if one is needed
+  if ((Topic == MQTTCommandZone1ClimateMode) || (Topic == MQTTCommand2Zone1ClimateMode)) {
+    Payload = ZoneClimateMode(1, Payload);
+    if (Payload.length() == 0) { return; }
+    Topic = MQTTCommandZone1HeatingMode;
+  } else if ((Topic == MQTTCommandZone2ClimateMode) || (Topic == MQTTCommand2Zone2ClimateMode)) {
+    Payload = ZoneClimateMode(2, Payload);
+    if (Payload.length() == 0) { return; }
+    Topic = MQTTCommandZone2HeatingMode;
   }
 
   // Service Codes

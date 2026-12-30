@@ -2229,10 +2229,6 @@ int MQTT_CLIMATE_INITAL[] PROGMEM = {
   30
 };
 
-const char MQTT_CLIMATE_MODE[][120] PROGMEM = {
-  "{%set values = {'heat':'Heating Temperature','cool':'Cooling Temperature'}%}{{values[value] if value in values.keys()}}"
-};
-
 const char MQTT_CLIMATE_STATE_TOPIC[][375] PROGMEM = {
   "{{'heat' if value_json.ProhibitDHW|default(1)|int(1)==0 or value_json.HotWaterPhase|default('Off')!='Off' else 'off'}}",
   "{{'heat' if value_json.OpMode=='Heat' and value_json.ProhibitHeating|default(1)|int(1)==0 else 'cool' if value_json.OpMode=='Cool' and value_json.ProhibitCooling|default(1)|int(1)==0 else 'off'}}",
