@@ -83,7 +83,7 @@
 
 #endif  // ESP8266 || ESP32
 
-String FirmwareVersion = "7.1.6";
+String FirmwareVersion = "7.1.7";
 String LatestFirmwareVersion;
 
 // Language for OTA Check
@@ -2181,8 +2181,8 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
     ActiveControlReport();
   } else if ((Topic == MQTTCommandSystemCompCapLimit) || (Topic == MQTTCommand2SystemCompCapLimit)) {
     // The limit only works on FTC6 or higher while the System Operation Mode is Heating or Cooling. Home Assistant has the same interlock, this covers commands sent directly over MQTT
-    if (HeatPump.Status.FTCVersion < FTC6 || (HeatPump.Status.SystemOperationMode != SYSTEM_OPERATION_MODE_HEATING && HeatPump.Status.SystemOperationMode != SYSTEM_OPERATION_MODE_COOLING)) {
-      DEBUG_PRINTLN(F("Compressor Capacity Limit rejected: needs FTC6 or higher and Heating or Cooling running"));
+    if (HeatPump.Status.FTCVersion < FTC6) {
+      DEBUG_PRINTLN(F("Compressor Capacity Limit rejected: needs FTC6 or higher and applies once Heating or Cooling is running"));
     } else if (Payload.length() > 0 && isDigit(Payload[0])) {  // 0% stops the compressor, and toFloat() returns 0 for an empty or text payload, so anything that is not a number is ignored
       MQTTWriteReceived("MQTT Set Compressor Capacity Limit", 16);
       float Request = constrain(Payload.toFloat(), 0.0f, 100.0f);
@@ -3792,13 +3792,13 @@ void CalculateCompCurve(void) {
     if (Z1_CurveFSP > HeatPump.Status.FlowTempMax) { Z1_CurveFSP = HeatPump.Status.FlowTempMax; }  // Protect UFH from high temp
     //if (Z1_CurveFSP < HeatPump.Status.FlowTempMin) { Z1_CurveFSP = HeatPump.Status.FlowTempMin; }   // Removed due to Cooling
 
-    // Write the Flow Setpoints to Heat Pump
-    if (unitSettings.z1_active && !PostDHWTimer && Flow_Inc_Count == 0 && HeatPump.Status.DHWActive != 1 && Z1_CurveFSP != HeatPump.Status.Zone1FlowTemperatureSetpoint) {  // Not during the post DHW follow window
+    // Write the Flow Setpoints to Heat Pump. The curve is in 0.1C steps: compared with a tolerance, so a value the FTC reports back slightly differently is not rewritten every 5 min (#99)
+    if (unitSettings.z1_active && !PostDHWTimer && Flow_Inc_Count == 0 && HeatPump.Status.DHWActive != 1 && fabsf(Z1_CurveFSP - HeatPump.Status.Zone1FlowTemperatureSetpoint) >= 0.05f) {  // Not during the post DHW follow window
       HeatPump.SetFlowSetpoint(Z1_CurveFSP, HeatPump.Status.HeatingControlModeZ1, ZONE1);
       write_thermostats();
       HeatPump.Status.Zone1FlowTemperatureSetpoint = Z1_CurveFSP;
     }
-    if (unitSettings.z2_active && HeatPump.Status.Has2Zone && !HeatPump.Status.Simple2Zone && Z2_CurveFSP != HeatPump.Status.Zone2FlowTemperatureSetpoint) {  // User must have Complex 2 zone to set different flow temp in different zones
+    if (unitSettings.z2_active && HeatPump.Status.Has2Zone && !HeatPump.Status.Simple2Zone && fabsf(Z2_CurveFSP - HeatPump.Status.Zone2FlowTemperatureSetpoint) >= 0.05f) {  // User must have Complex 2 zone to set different flow temp in different zones
       HeatPump.SetFlowSetpoint(Z2_CurveFSP, HeatPump.Status.HeatingControlModeZ2, ZONE2);
       write_thermostats();
       HeatPump.Status.Zone2FlowTemperatureSetpoint = Z2_CurveFSP;
