@@ -199,7 +199,6 @@ uint8_t ECODANDECODER::BuildRxMessage(MessageStruct *Message, uint8_t c) {
   static uint8_t Buffer[COMMANDSIZE];
   static uint8_t BufferPos = 0;
   static uint8_t PayloadSize = 0;
-  uint8_t i;
 
   if (BufferPos < HEADERSIZE) {
     switch (BufferPos) {
@@ -387,7 +386,7 @@ void ECODANDECODER::Process0x04(uint8_t *Buffer, EcodanStatus *Status) {
 
 
 void ECODANDECODER::Process0x05(uint8_t *Buffer, EcodanStatus *Status) {
-  uint8_t HotWaterBoost, DHWActive;
+  uint8_t DHWActive;
   uint8_t DHWHeatSourcePhase, CapacityLimit;
 
   for (int i = 1; i < 16; i++) {
@@ -477,7 +476,7 @@ void ECODANDECODER::Process0x09(uint8_t *Buffer, EcodanStatus *Status) {
 
 void ECODANDECODER::Process0x0B(uint8_t *Buffer, EcodanStatus *Status) {
   float fZone1, fZone2, fOutside;
-  float RefrigeTemp, LiquidTemp;
+  float RefrigeTemp;
 
   for (int i = 1; i < 16; i++) {
     Array0x0b[i] = Buffer[i];
@@ -845,7 +844,7 @@ void ECODANDECODER::Process0x20(uint8_t *Buffer, EcodanStatus *Status) {
 
 void ECODANDECODER::Process0x26(uint8_t *Buffer, EcodanStatus *Status) {
   float DHWSetpoint;
-  uint8_t SystemPowerMode, SystemOperationMode, HotWaterPowerMode;
+  uint8_t SystemPowerMode, SystemOperationMode;
   uint8_t HeatingControlModeZone1, HeatingControlModeZone2, HotWaterControlMode;
 
   for (int i = 1; i < 16; i++) {
@@ -1170,7 +1169,6 @@ uint8_t ECODANDECODER::PrepareTxCommand(uint8_t *Buffer) {
 uint8_t ECODANDECODER::PrepareCommand(MessageStruct *Message, uint8_t *Buffer) {
   uint8_t MessageChecksum;
   uint8_t MessageSize;
-  uint8_t i;
 
   Buffer[0] = Message->SyncByte;
   Buffer[1] = Message->PacketType;

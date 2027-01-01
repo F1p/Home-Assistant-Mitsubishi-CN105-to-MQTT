@@ -193,7 +193,6 @@ uint8_t MELCLOUDDECODER::Process(uint8_t c) {
 uint8_t MELCLOUDDECODER::CheckForSyncMsg1(MessageStruct *Message, uint8_t c) {
   static uint8_t Buffer[8];
   static uint8_t BufferPos = 0;
-  uint8_t i;
 
   if (BufferPos < 8) {
     switch (BufferPos) {
@@ -235,7 +234,6 @@ uint8_t MELCLOUDDECODER::CheckForSyncMsg1(MessageStruct *Message, uint8_t c) {
 uint8_t MELCLOUDDECODER::CheckForSyncMsg2(MessageStruct *Message, uint8_t c) {
   static uint8_t Buffer[9];
   static uint8_t BufferPos = 0;
-  uint8_t i;
 
   if (BufferPos < 9) {
     switch (BufferPos) {
@@ -281,7 +279,6 @@ uint8_t MELCLOUDDECODER::BuildRxMessage(MessageStruct *Message, uint8_t c, MelCl
   static uint8_t Buffer[COMMANDSIZE];
   static uint8_t BufferPos = 0;
   static uint8_t PayloadSize = 0;
-  uint8_t i;
 
   if (BufferPos < HEADERSIZE) {
     switch (BufferPos) {
@@ -657,7 +654,6 @@ uint8_t MELCLOUDDECODER::PrepareTxCommand(uint8_t *Buffer) {
 uint8_t MELCLOUDDECODER::PrepareCommand(MessageStruct *Message, uint8_t *Buffer, MelCloudStatus *Status) {
   uint8_t MessageChecksum;
   uint8_t MessageSize;
-  uint8_t i;
 
   Buffer[0] = Message->SyncByte;
   Buffer[1] = Message->PacketType;

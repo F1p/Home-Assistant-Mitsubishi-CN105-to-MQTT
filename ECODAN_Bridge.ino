@@ -11,6 +11,7 @@
 
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
 
 // -- Supported Hardware -- //
 /* DEPRECATED (1 Jan 2027): Witty ESP8266    / Core 3.1.2 / Flash 4MB (1MB FS / 1MB OTA - 16KB Cache/48KB IRAM not shared) */

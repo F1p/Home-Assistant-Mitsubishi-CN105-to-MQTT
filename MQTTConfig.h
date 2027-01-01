@@ -279,7 +279,7 @@ void readSettingsFromConfig() {
             DEBUG_PRINTLN(error.c_str());
           } else {
             // Web interface password: load it first, then mask it so it is not echoed to the debug port
-            if (doc.containsKey(unitSettings.webpass_identifier)) {
+            if (!doc[unitSettings.webpass_identifier].isNull()) {
               const char* storedWebPass = doc[unitSettings.webpass_identifier];
               if (storedWebPass != nullptr && IsValidWebPassword(String(storedWebPass))) {
                 strcpy(unitSettings.WebPassword, storedWebPass);
@@ -288,7 +288,7 @@ void readSettingsFromConfig() {
             } else {                    // For upgrading from earlier firmware, create the entry
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
-            if (doc.containsKey(unitSettings.webauth_identifier)) {
+            if (!doc[unitSettings.webauth_identifier].isNull()) {
               unitSettings.WebAuthEnabled = doc[unitSettings.webauth_identifier].as<bool>();
             } else {                    // For upgrading from earlier firmware, create the entry (keeps the build default: login on for WiFi, off for Ethernet until a password is set)
               shouldSaveConfig = true;  // Save config after exit to update the file
@@ -298,7 +298,7 @@ void readSettingsFromConfig() {
             DEBUG_PRINTLN();
 
             // Build in safety check, otherwise ESP will crash out and you can't get back in
-            if (doc.containsKey(mqttSettings.wm_device_id_identifier)) {
+            if (!doc[mqttSettings.wm_device_id_identifier].isNull()) {
               if ((strlen(doc[mqttSettings.wm_device_id_identifier]) > 0) && ((strlen(doc[mqttSettings.wm_device_id_identifier]) + 1) <= deviceId_max_length)) {
                 strcpy(mqttSettings.deviceId, doc[mqttSettings.wm_device_id_identifier]);
               }
@@ -312,27 +312,27 @@ void readSettingsFromConfig() {
               strcpy(mqttSettings.deviceId, snprintbuffer);
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
-            if (doc.containsKey(mqttSettings.wm_mqtt_hostname_identifier)) {
+            if (!doc[mqttSettings.wm_mqtt_hostname_identifier].isNull()) {
               if ((strlen(doc[mqttSettings.wm_mqtt_hostname_identifier]) > 0) && ((strlen(doc[mqttSettings.wm_mqtt_hostname_identifier]) + 1) <= hostname_max_length)) {
                 strcpy(mqttSettings.hostname, doc[mqttSettings.wm_mqtt_hostname_identifier]);
               }
             }
-            if (doc.containsKey(mqttSettings.wm_mqtt_port_identifier)) {
+            if (!doc[mqttSettings.wm_mqtt_port_identifier].isNull()) {
               if ((strlen(doc[mqttSettings.wm_mqtt_port_identifier]) > 0) && ((strlen(doc[mqttSettings.wm_mqtt_port_identifier]) + 1) <= port_max_length)) {
                 strcpy(mqttSettings.port, doc[mqttSettings.wm_mqtt_port_identifier]);
               }
             }
-            if (doc.containsKey(mqttSettings.wm_mqtt_user_identifier)) {
+            if (!doc[mqttSettings.wm_mqtt_user_identifier].isNull()) {
               if ((strlen(doc[mqttSettings.wm_mqtt_user_identifier]) > 0) && ((strlen(doc[mqttSettings.wm_mqtt_user_identifier]) + 1) <= user_max_length)) {
                 strcpy(mqttSettings.user, doc[mqttSettings.wm_mqtt_user_identifier]);
               }
             }
-            if (doc.containsKey(mqttSettings.wm_mqtt_password_identifier)) {
+            if (!doc[mqttSettings.wm_mqtt_password_identifier].isNull()) {
               if ((strlen(doc[mqttSettings.wm_mqtt_password_identifier]) > 0) && ((strlen(doc[mqttSettings.wm_mqtt_password_identifier]) + 1) <= password_max_length)) {
                 strcpy(mqttSettings.password, doc[mqttSettings.wm_mqtt_password_identifier]);
               }
             }
-            if (doc.containsKey(mqttSettings.wm_mqtt_basetopic_identifier)) {
+            if (!doc[mqttSettings.wm_mqtt_basetopic_identifier].isNull()) {
               if ((strlen(doc[mqttSettings.wm_mqtt_basetopic_identifier]) > 0) && ((strlen(doc[mqttSettings.wm_mqtt_basetopic_identifier]) + 1) <= basetopic_max_length)) {
                 strcpy(mqttSettings.baseTopic, doc[mqttSettings.wm_mqtt_basetopic_identifier]);
                 MQTT_BASETOPIC = mqttSettings.baseTopic;
@@ -344,7 +344,7 @@ void readSettingsFromConfig() {
             }
 
             // MQTT Stream 2
-            if (doc.containsKey(mqttSettings.wm_mqtt2_hostname_identifier)) {
+            if (!doc[mqttSettings.wm_mqtt2_hostname_identifier].isNull()) {
               if ((strlen(doc[mqttSettings.wm_mqtt2_hostname_identifier]) > 0) && ((strlen(doc[mqttSettings.wm_mqtt2_hostname_identifier]) + 1) <= hostname_max_length)) {
                 strcpy(mqttSettings.hostname2, doc[mqttSettings.wm_mqtt2_hostname_identifier]);
               }
@@ -353,7 +353,7 @@ void readSettingsFromConfig() {
               strcpy(mqttSettings.hostname2, snprintbuffer);
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
-            if (doc.containsKey(mqttSettings.wm_mqtt2_port_identifier)) {
+            if (!doc[mqttSettings.wm_mqtt2_port_identifier].isNull()) {
               if ((strlen(doc[mqttSettings.wm_mqtt2_port_identifier]) > 0) && ((strlen(doc[mqttSettings.wm_mqtt2_port_identifier]) + 1) <= port_max_length)) {
                 strcpy(mqttSettings.port2, doc[mqttSettings.wm_mqtt2_port_identifier]);
               }
@@ -362,7 +362,7 @@ void readSettingsFromConfig() {
               strcpy(mqttSettings.port2, snprintbuffer);
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
-            if (doc.containsKey(mqttSettings.wm_mqtt2_user_identifier)) {
+            if (!doc[mqttSettings.wm_mqtt2_user_identifier].isNull()) {
               if ((strlen(doc[mqttSettings.wm_mqtt2_user_identifier]) > 0) && ((strlen(doc[mqttSettings.wm_mqtt2_user_identifier]) + 1) <= user_max_length)) {
                 strcpy(mqttSettings.user2, doc[mqttSettings.wm_mqtt2_user_identifier]);
               }
@@ -371,7 +371,7 @@ void readSettingsFromConfig() {
               strcpy(mqttSettings.user2, snprintbuffer);
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
-            if (doc.containsKey(mqttSettings.wm_mqtt2_password_identifier)) {
+            if (!doc[mqttSettings.wm_mqtt2_password_identifier].isNull()) {
               if ((strlen(doc[mqttSettings.wm_mqtt2_password_identifier]) > 0) && ((strlen(doc[mqttSettings.wm_mqtt2_password_identifier]) + 1) <= password_max_length)) {
                 strcpy(mqttSettings.password2, doc[mqttSettings.wm_mqtt2_password_identifier]);
               }
@@ -380,7 +380,7 @@ void readSettingsFromConfig() {
               strcpy(mqttSettings.password2, snprintbuffer);
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
-            if (doc.containsKey(mqttSettings.wm_mqtt2_basetopic_identifier)) {
+            if (!doc[mqttSettings.wm_mqtt2_basetopic_identifier].isNull()) {
               if ((strlen(doc[mqttSettings.wm_mqtt2_basetopic_identifier]) > 0) && ((strlen(doc[mqttSettings.wm_mqtt2_basetopic_identifier]) + 1) <= basetopic_max_length)) {
                 strcpy(mqttSettings.baseTopic2, doc[mqttSettings.wm_mqtt2_basetopic_identifier]);
                 MQTT_2_BASETOPIC = mqttSettings.baseTopic2;
@@ -391,7 +391,7 @@ void readSettingsFromConfig() {
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
             // Unit Size
-            if (doc.containsKey(unitSettings.unitsize_identifier)) {
+            if (!doc[unitSettings.unitsize_identifier].isNull()) {
               if (doc[unitSettings.unitsize_identifier] > 0) {
                 unitSettings.UnitSize = doc[unitSettings.unitsize_identifier];
               }
@@ -399,7 +399,7 @@ void readSettingsFromConfig() {
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
             // Glycol Strength
-            if (doc.containsKey(unitSettings.glycol_identifier)) {
+            if (!doc[unitSettings.glycol_identifier].isNull()) {
               if (doc[unitSettings.glycol_identifier] > 0) {
                 unitSettings.GlycolStrength = doc[unitSettings.glycol_identifier];
               }
@@ -407,7 +407,7 @@ void readSettingsFromConfig() {
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
             // Compensation Curve
-            if (doc.containsKey(unitSettings.compcurve_identifier)) {
+            if (!doc[unitSettings.compcurve_identifier].isNull()) {
               if (strlen(doc[unitSettings.compcurve_identifier]) > 0) {
                 unitSettings.CompCurve = doc[unitSettings.compcurve_identifier].as<String>();
               }
@@ -415,25 +415,25 @@ void readSettingsFromConfig() {
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
             // Short Cycle Protection
-            if (doc.containsKey(unitSettings.act_ctrl_sc_identifier)) {
+            if (!doc[unitSettings.act_ctrl_sc_identifier].isNull()) {
               unitSettings.shortcycleprotectionenabled = doc[unitSettings.act_ctrl_sc_identifier].as<bool>();
             } else {                    // For upgrading from <6.4.0, create the entry
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
             // MELCloud Read Only
-            if (doc.containsKey(unitSettings.mel_block_identifier)) {
+            if (!doc[unitSettings.mel_block_identifier].isNull()) {
               unitSettings.BlockWriteFromMELCloud = doc[unitSettings.mel_block_identifier].as<bool>();
             } else {                    // For upgrading from <6.5.6, create the entry
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
             // AC Remote Temp
-            if (doc.containsKey(unitSettings.remote_ac_identifier)) {
+            if (!doc[unitSettings.remote_ac_identifier].isNull()) {
               unitSettings.RemoteTempOn = doc[unitSettings.remote_ac_identifier].as<bool>();
             } else {                    // For upgrading from <6.5.6, create the entry
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
             // Server Control Mode (restored after a reboot once MQTT is connected)
-            if (doc.containsKey(unitSettings.scm_identifier)) {
+            if (!doc[unitSettings.scm_identifier].isNull()) {
               unitSettings.scm_active = doc[unitSettings.scm_identifier].as<bool>();
             } else {                    // For upgrading from earlier firmware, create the entry
               shouldSaveConfig = true;  // Save config after exit to update the file
@@ -771,7 +771,6 @@ void readSettingsFromConfig() {
 
     // Compile Topics
     String MQTT_DISCOVERY_TOPIC, Buffer_Topic;
-    int j;
 
 // -- Entities Configuration JSON -- //
 #ifdef ESP8266
@@ -1057,7 +1056,6 @@ void readSettingsFromConfig() {
 
     // Compile Topics
     String MQTT_DISCOVERY_TOPIC, Buffer_Topic;
-    int j;
 
 // -- Entities Configuration JSON -- //
 #ifdef ESP8266
