@@ -270,6 +270,17 @@ bool ButtonRebootPending = false;  // Button exit requested, waiting for the hea
 bool ButtonFactoryReset = false;   // Button was held 10s+, wipe WiFi + file system once the exit has been written
 unsigned long ButtonRebootStartMillis = 0;
 
+// -- Server Control Mode Failsafe (GitHub issue #83, discussion #86) -- //
+// The FTC holds Server Control Mode and the prohibits itself, so a Home Assistant, broker or network outage would otherwise leave them in place indefinitely.
+// Once neither MQTT broker has been connected for SCM_FAILSAFE_MS, the bridge leaves Server Control Mode and the FTC goes back to its own schedules.
+const unsigned long SCM_FAILSAFE_MS = 300000;         // 5 min with neither broker connected
+const unsigned long SCM_FAILSAFE_RETRY_MS = 60000;    // Gap between exit attempts while the FTC still reports Server Control Mode (a write can fail to latch)
+const uint8_t SCM_FAILSAFE_MAX_ATTEMPTS = 3;          // Per outage, so the bridge never keeps fighting something else that sets Server Control Mode
+unsigned long MQTTLastConnectedMillis = 0;            // Last loop pass with a broker connected (0 = boot, so a broker that never connects also counts)
+unsigned long SCMFailsafeAttemptMillis = 0;
+uint8_t SCMFailsafeAttempts = 0;                      // Exit attempts in this outage, cleared when a broker is connected again
+bool SCMFailsafeTripped = false;                      // Published as SCMFailsafe in the status report, until Server Control Mode is next set over MQTT (RAM only)
+
 #ifdef ESP32  // Define the M5Stack AtomS3
 const char* ISGR_root_ca =
   "-----BEGIN CERTIFICATE-----\n"
@@ -448,6 +459,7 @@ void TriggerStateMachines(void);
 void HandleReconnection(void);
 void RebootBridge(void);
 bool RestartAllowed(unsigned long OverdueFor);
+bool BrokerConfigured(void);
 void MQTTWatchdog(void);
 void SaveSCMIntent(void);
 void ExitShortCycleLockout(bool WriteToFTC);
@@ -455,6 +467,8 @@ void SaveDHWBoostState(void);
 void RestoreDHWBoostState(void);
 void RestoreServerControlMode(void);
 void ExitServerControlMode(void);
+void ServerControlModeFailsafe(void);
+bool SCMFailsafeDue(void);
 void SetZoneProhibit(uint8_t Index, uint8_t OnOff);
 uint8_t ControlModeInDirection(uint8_t Mode, bool Cool);
 void ZoneClimateMode(uint8_t Zone, const String& Request);
@@ -522,7 +536,7 @@ unsigned long lastBlinkTime = 0;                   // variable for comparing mil
 unsigned long PortalRetryMillis = 0;               // Last STA retry while the config portal is open
 unsigned long PortalNoClientMillis = 0;            // Last time the config portal AP had no device joined
 #define PORTAL_CLIENT_GRACE 300000UL               // A device on the portal AP holds off the saved WiFi retry for this long, then retries carry on around it
-#define MQTT_WIFI_RESET_FIRST 300000UL             // WiFi connected but no MQTT broker for 5 min: reconnect the WiFi
+#define MQTT_WIFI_RESET_FIRST 180000UL             // WiFi connected but no MQTT broker for 3 min: reconnect the WiFi (before the Server Control Mode failsafe acts at 5 min)
 #define MQTT_WIFI_RESET_REPEAT 900000UL            // ...and every 15 min after that
 #define MQTT_RESTART_AFTER 3600000UL               // Still no broker after 60 min: restart, once (only if a broker has been connected since boot)
 #define RESTART_HOLD_MAX 7200000UL                 // Longest an automatic restart waits for a lockout, DHW boost or write to finish
@@ -848,6 +862,10 @@ void loop() {
 
   // -- Server Control Mode Restore (once MQTT is connected) -- //
   RestoreServerControlMode();
+
+  // -- Server Control Mode Failsafe (no MQTT broker for 5 min) -- //
+  // Before the WiFi Status Handler, so on the pass the 5 min WiFi restart is due the exit has already been queued and the restart waits for it
+  ServerControlModeFailsafe();
 
   // -- Time Sync -- //
   if (HeatPump.Status.SyncTime) { syncCurrentTime(); }
@@ -1268,6 +1286,13 @@ bool RestartAllowed(unsigned long OverdueFor) {
   return true;
 }
 
+// False when neither MQTT broker has been set up, e.g. a bridge used only with MELCloud: having no broker connected is then normal, not an outage
+bool BrokerConfigured(void) {
+  const bool Broker1Set = strcmp(mqttSettings.hostname, "IPorDNS") != 0 && strcmp(mqttSettings.hostname, "") != 0;
+  const bool Broker2Set = strcmp(mqttSettings.hostname2, "IPorDNS") != 0 && strcmp(mqttSettings.hostname2, "") != 0;
+  return Broker1Set || Broker2Set;
+}
+
 // WiFi reports connected (or Ethernet), but no MQTT broker is. handleMQTTState only repeats the same connection, and the WiFi handler restarts on WiFi.status(),
 // which can stay at connected after the link has gone (the ESP32 core leaves it unchanged when the disconnect reason is AUTH_EXPIRE).
 // First the WiFi is reconnected. If there is still no broker after an hour the bridge restarts, but only if one has been connected since boot: with the broker
@@ -1282,11 +1307,9 @@ void MQTTWatchdog(void) {
   const unsigned long Elapsed = Now - LastPass;
   LastPass = Now;
 
-  const bool Broker1Set = strcmp(mqttSettings.hostname, "IPorDNS") != 0 && strcmp(mqttSettings.hostname, "") != 0;
-  const bool Broker2Set = strcmp(mqttSettings.hostname2, "IPorDNS") != 0 && strcmp(mqttSettings.hostname2, "") != 0;
   const bool Connected = MQTTClient1.connected() || MQTTClient2.connected();
   if (Connected) { ConnectedSinceBoot = true; }
-  if (Connected || (!Broker1Set && !Broker2Set)) {
+  if (Connected || !BrokerConfigured()) {
     DownFor = 0;
     NextWiFiReset = MQTT_WIFI_RESET_FIRST;
     return;
@@ -1378,6 +1401,7 @@ void RestoreDHWBoostState(void) {
 // The prohibit states themselves are held by the FTC, so they are not stored here.
 void SaveSCMIntent(void) {
   SCMRestorePending = false;                                                  // The latest user command supersedes any restore still pending
+  SCMFailsafeTripped = false;                                                 // Server Control Mode set over MQTT again, clear the failsafe status
   if (ShortCycleProtectionActive || NormalHWBoostOperating == 1) { return; }  // Temporary use of Server Control Mode by the bridge is not the user's state
   bool active = (HeatPump.Status.SvrControlMode != 0);
   if (active != unitSettings.scm_active) {
@@ -1406,7 +1430,7 @@ void RestoreServerControlMode(void) {
   HeatPump.Status.SvrControlMode = 1;  // Publish the status just written
 }
 
-// Leaves Server Control Mode (push button) and clears the saved state so it is not restored on the next boot
+// Leaves Server Control Mode (push button or MQTT failsafe) and clears the saved state so it is not restored on the next boot
 void ExitServerControlMode(void) {
   if (HeatPump.PrevConnected) {  // A2W only, an A2A unit has no Server Control Mode and a queued A2W write would never clear
     HeatPump.SetSvrControlMode(0, HeatPump.Status.ProhibitDHW, HeatPump.Status.ProhibitHeatingZ1, HeatPump.Status.ProhibitCoolingZ1, HeatPump.Status.ProhibitHeatingZ2, HeatPump.Status.ProhibitCoolingZ2);
@@ -1416,6 +1440,65 @@ void ExitServerControlMode(void) {
   unitSettings.scm_active = false;
   SCMRestorePending = false;
   shouldSaveConfig = true;
+}
+
+// Server Control Mode failsafe (GitHub issue #83, discussion #86): once neither MQTT broker has been connected for SCM_FAILSAFE_MS, leave Server Control Mode
+// so the FTC goes back to its own schedules, instead of holding the last prohibits (heating or hot water off) until Home Assistant returns.
+// Server Control Mode is then not put back by the bridge: the saved state is cleared as the push button exit does, so neither a later reboot nor a restore
+// still pending from boot turns it back on with stale prohibits when a broker returns. Home Assistant turns it on again when it is ready.
+// - A Short Cycle Protection lockout in progress on top of the user's Server Control Mode finishes resting the compressor, then leaves Server Control Mode
+//   instead of putting it back. A lockout started while Server Control Mode was off is the bridge's own and ends on its timer as normal.
+// - A DHW Boost in progress is ended (the hot water run itself is left to the FTC), otherwise its restore would put Server Control Mode back on.
+// - Does nothing when no broker is set up: Server Control Mode was then set by something else (e.g. MELCloud).
+// - The automatic restarts wait for the exit to be written and saved, and for a lockout to finish, see RestartAllowed().
+// - If the FTC still reports Server Control Mode after an attempt (the write did not latch, or something else set it), the exit is retried every
+//   SCM_FAILSAFE_RETRY_MS, at most SCM_FAILSAFE_MAX_ATTEMPTS times per outage.
+void ServerControlModeFailsafe(void) {
+#ifdef ARDUINO_WT32_ETH01
+  const bool NetworkUp = eth_connected;
+#else
+  const bool NetworkUp = (WiFi.status() == WL_CONNECTED);  // Stops the timer as soon as WiFi drops (the brokers only time out later), so it runs alongside the 5 min WiFi restart
+#endif
+  if (!BrokerConfigured() || (NetworkUp && (MQTTClient1.connected() || MQTTClient2.connected()))) {
+    MQTTLastConnectedMillis = millis();
+    SCMFailsafeAttempts = 0;  // Each outage gets its own attempts
+    return;
+  }
+  if (millis() - MQTTLastConnectedMillis < SCM_FAILSAFE_MS) { return; }
+
+  // No broker for 5 min: from here Server Control Mode must not come back on by itself, whether or not the FTC is in it now
+  SCMRestorePending = false;
+  if (unitSettings.scm_active) {
+    unitSettings.scm_active = false;
+    shouldSaveConfig = true;
+  }
+
+  if (!SCMFailsafeDue()) { return; }
+  if (cmd_queue_length > 0 || WriteInProgress) { return; }  // Never stack on top of another write
+
+  SCMFailsafeAttempts++;
+  SCMFailsafeAttemptMillis = millis();
+  SCMFailsafeTripped = true;
+  printCurrentTime();
+  if (ShortCycleProtectionActive) {  // SCMFailsafeDue() only gets here when the user was in Server Control Mode before the lockout
+    DEBUG_PRINTLN(F("No MQTT broker for 5 min, Server Control Mode will be left when the Short Cycle lockout ends"));
+    shortcycleprotection_svc_pre[0] = 0;  // ExitShortCycleLockout() then writes Server Control Mode off instead of putting it back
+    return;
+  }
+  DEBUG_PRINTLN(F("No MQTT broker for 5 min, leaving Server Control Mode"));
+  NormalHWBoostOperating = 0;  // A DHW Boost restore would put the Server Control Mode saved at its start back on
+  ExitServerControlMode();
+}
+
+// True when the failsafe has an exit to make (it may still be waiting for another write to finish)
+bool SCMFailsafeDue(void) {
+  if (millis() - MQTTLastConnectedMillis < SCM_FAILSAFE_MS) { return false; }               // A broker was connected within the last 5 min
+  if (!HeatPump.PrevConnected || !HeatPump.Status.HasAnsweredDips) { return false; }        // A2W only, and the FTC's Server Control Mode state must have been read
+  if (HeatPump.Status.SvrControlMode == 0) { return false; }                                // Not in Server Control Mode (or an exit is written and not yet read back)
+  if (ShortCycleProtectionActive && shortcycleprotection_svc_pre[0] == 0) { return false; }  // The lockout's own Server Control Mode (or already handed over), it ends on its timer
+  if (SCMFailsafeAttempts >= SCM_FAILSAFE_MAX_ATTEMPTS) { return false; }
+  if (SCMFailsafeAttempts > 0 && millis() - SCMFailsafeAttemptMillis < SCM_FAILSAFE_RETRY_MS) { return false; }  // Give the last attempt time to be written and read back
+  return true;
 }
 
 // Zone prohibit set from a climate entity. Index is the position in the saved copies: 2 = Z1 Heating, 3 = Z1 Cooling, 4 = Z2 Heating, 5 = Z2 Cooling
@@ -2931,6 +3014,7 @@ void StatusReport(void) {
     DeviceType = "A2A";
   }
   doc[F("DeviceType")] = DeviceType;
+  if (HeatPump.PrevConnected) { doc[F("SCMFailsafe")] = SCMFailsafeTripped ? "Tripped" : "Normal"; }  // Tripped: Server Control Mode was left because no MQTT broker was connected for 5 min
 
 
   // Verify Outdoor Unit Size set by selector against outdoor unit Service Code Read and adjust if required
