@@ -42,7 +42,7 @@ Gen 1 ESP8266 (Generic)
 
 Open `http://<device IP>/erase` (log in if asked), or hold the button for 10 seconds on devices that have one. This erases all settings and the WiFi details, then restarts the device ready to be set up again.
 
-On ESP32 devices, from v7.1.8, settings are never erased automatically. If the device starts with default settings, restart it first: if they do not come back, the stored settings cannot be read, so use the erase above and set it up again.
+On ESP32 devices, from v7.2.0, settings are never erased automatically. If the device starts with default settings, restart it first: if they do not come back, the stored settings cannot be read, so use the erase above and set it up again.
 
 
 # Compile from scratch 

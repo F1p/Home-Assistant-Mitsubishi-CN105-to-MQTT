@@ -84,7 +84,7 @@
 
 #endif  // ESP8266 || ESP32
 
-String FirmwareVersion = "7.1.8";
+String FirmwareVersion = "7.2.0";
 String LatestFirmwareVersion;
 
 // Language for OTA Check
