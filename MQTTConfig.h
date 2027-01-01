@@ -224,9 +224,16 @@ bool FileSystemIsBlank() {
 // formatOnFail = true, it was never a path). The partition and mount point are the same as before, so existing settings are found after an OTA update
 bool MountFileSystem() {
   if (LittleFS.begin(false)) { return true; }
-  if (!FileSystemIsBlank()) { return false; }
-  DEBUG_PRINTLN(F("New device, preparing blank File System"));
-  return LittleFS.format() && LittleFS.begin(false);
+  if (FileSystemIsBlank()) {
+    DEBUG_PRINTLN(F("New device, preparing blank File System"));
+    return LittleFS.format() && LittleFS.begin(false);
+  }
+  for (int i = 0; i < 3; i++) {  // Holds data: may only be a brief read problem at power up. Nothing else tries again until the next restart
+    DEBUG_PRINTLN(F("File System mount failed, retrying"));
+    delay(500);
+    if (LittleFS.begin(false)) { return true; }
+  }
+  return false;
 }
 #endif
 
