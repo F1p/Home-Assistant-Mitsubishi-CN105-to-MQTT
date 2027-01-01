@@ -55,6 +55,7 @@
 #include <WiFiClientSecure.h>
 #include "HttpsOTAUpdate.h"
 #include <esp_wifi.h>
+#include <esp_partition.h>
 
 #ifdef ARDUINO_WT32_ETH01
 #include <Arduino.h>
@@ -433,6 +434,9 @@ WiFiManager wifiManager;
 #include "TimerCallBack.h"
 #include "Debug.h"
 #include "MQTTDiscovery.h"
+
+bool FileSystemMounted = false;  // False = settings can't be read or saved. Only /erase (or the 10s button hold) may format
+void RebootBridge(void);         // Used by handleFullErase() in MQTTConfig.h
 #include "MQTTConfig.h"
 
 

@@ -204,9 +204,50 @@ bool IsValidWebPassword(const String& pass) {
 }
 
 #if defined(ESP8266) || defined(ESP32)  // ESP32 or ESP8266 Compatiability
+
+#ifdef ESP32
+// True only if every byte of the file system partition is erased flash (0xFF), i.e. a new device that has never been formatted, so there is nothing to lose
+bool FileSystemIsBlank() {
+  const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "spiffs");
+  if (part == nullptr) { return false; }
+  static uint32_t buf[256];
+  for (size_t offset = 0; offset < part->size; offset += sizeof(buf)) {
+    if (esp_partition_read(part, offset, buf, sizeof(buf)) != ESP_OK) { return false; }  // Can't be sure, so not blank
+    for (size_t i = 0; i < 256; i++) {
+      if (buf[i] != 0xFFFFFFFF) { return false; }
+    }
+  }
+  return true;
+}
+
+// Never formats a partition that holds data: a failed mount used to wipe all settings without any warning (LittleFS.begin("/storage") passed the text as
+// formatOnFail = true, it was never a path). The partition and mount point are the same as before, so existing settings are found after an OTA update
+bool MountFileSystem() {
+  if (LittleFS.begin(false)) { return true; }
+  if (!FileSystemIsBlank()) { return false; }
+  DEBUG_PRINTLN(F("New device, preparing blank File System"));
+  return LittleFS.format() && LittleFS.begin(false);
+}
+#endif
+
+// Device ID and base topics from the hardware ID, for when there are no saved settings to read
+void SetDeviceDefaults() {
+#ifdef ESP8266
+  snprintf(DeviceID, deviceId_max_length, (String(ESP.getChipId(), HEX)).c_str());
+#endif
+#ifdef ESP32
+  snprintf(DeviceID, deviceId_max_length, (String(ESP.getEfuseMac(), HEX)).c_str());
+#endif
+  strcpy(mqttSettings.deviceId, DeviceID);
+  strcpy(mqttSettings.baseTopic, "ASHP/");
+  strcat(mqttSettings.baseTopic, DeviceID);
+  strcpy(mqttSettings.baseTopic2, DeviceID);  // Base topic 2 defaults to deviceID
+
+  MQTT_BASETOPIC = mqttSettings.baseTopic;
+  MQTT_2_BASETOPIC = mqttSettings.baseTopic2;
+}
+
 void readSettingsFromConfig() {
-  // Clean LittleFS for testing
-  //LittleFS.format();
 
   // Read configuration from LittleFS JSON
   DEBUG_PRINTLN(F("Mounting File System..."));
@@ -214,8 +255,9 @@ void readSettingsFromConfig() {
   if (LittleFS.begin()) {
 #endif
 #ifdef ESP32
-    if (LittleFS.begin("/storage")) {
+    if (MountFileSystem()) {
 #endif
+      FileSystemMounted = true;
       DEBUG_PRINTLN(F("Mounted File System"));
       if (LittleFS.exists("/config.json")) {
         //file exists, reading and loading
@@ -394,24 +436,12 @@ void readSettingsFromConfig() {
         configFile.close();
       } else {
         DEBUG_PRINTLN(F("No config file exists, using placeholder values"));
-        // Populate the Dynamic Variables (Device ID)
-#ifdef ESP8266
-        snprintf(DeviceID, deviceId_max_length, (String(ESP.getChipId(), HEX)).c_str());
-#endif
-#ifdef ESP32
-        snprintf(DeviceID, deviceId_max_length, (String(ESP.getEfuseMac(), HEX)).c_str());
-#endif
-        strcpy(mqttSettings.deviceId, DeviceID);
-        strcpy(mqttSettings.baseTopic, "ASHP/");
-        strcat(mqttSettings.baseTopic, DeviceID);
-        strcpy(mqttSettings.baseTopic2, DeviceID);  // Base topic 2 defaults to deviceID
-
-        MQTT_BASETOPIC = mqttSettings.baseTopic;
-        MQTT_2_BASETOPIC = mqttSettings.baseTopic2;
+        SetDeviceDefaults();      // Populate the Dynamic Variables (Device ID)
         shouldSaveConfig = true;  // Save config after exit to update the file
       }
     } else {
-      DEBUG_PRINTLN(F("Failed to mount File System"));
+      DEBUG_PRINTLN(F("Failed to mount File System - NOT formatted, use /erase to reset the device"));
+      SetDeviceDefaults();  // Not the 000000000000 placeholder: this is also the Home Assistant device and the default web interface password
     }
   }
 
@@ -539,6 +569,7 @@ void readSettingsFromConfig() {
     File configFile = LittleFS.open("/config.json", "w");
     if (!configFile) {
       DEBUG_PRINTLN(F("[FAILED] Unable to open config file for writing"));
+      if (!FileSystemMounted) { DEBUG_PRINTLN(F("File System not mounted: settings are lost at the next restart, use /erase to reset the device")); }
     } else {
       JsonDocument doc;
       doc[mqttSettings.wm_device_id_identifier] = mqttSettings.deviceId;
@@ -620,9 +651,33 @@ void readSettingsFromConfig() {
     }
   }
 
-  // Callback for webhooks
+  // Full factory reset, only when requested: File System (all settings, learned floor table) + WiFi credentials
+  void handleFullErase() {
+    // WiFiManager only checks the login on its own pages, so check it here (same rules: no login while the setup AP is open, or if it was disabled)
+    if (unitSettings.WebAuthEnabled && !wifiManager.getConfigPortalActive()) {
+      const char* pass = (strlen(unitSettings.WebPassword) > 0) ? unitSettings.WebPassword : mqttSettings.deviceId;
+      if (!wifiManager.server->authenticate("admin", pass)) {
+        wifiManager.server->requestAuthentication();
+        return;
+      }
+    }
+    DEBUG_PRINTLN(F("Erase requested: formatting File System and clearing WiFi"));
+#ifdef ARDUINO_WT32_ETH01
+    wifiManager.server->send(200, "text/plain", "Erasing all settings. The device will restart, then open its web page to set it up again.");
+#else
+    wifiManager.server->send(200, "text/plain", "Erasing all settings and WiFi details. The device will restart, then connect to 'Mitsubishi Bridge AP' to set it up again.");
+#endif
+    delay(1000);  // Let the reply reach the browser
+    if (!LittleFS.format()) { DEBUG_PRINTLN(F("File System format failed")); }
+    wifiManager.resetSettings();
+    delay(500);
+    RebootBridge();
+  }
+
+  // Callback for webhooks. Runs before WiFiManager adds its own pages, and the first handler for a path wins, so this replaces its WiFi only /erase
   void bindServerCallback() {
     wifiManager.server->on("/webhook", handleRoute);
+    wifiManager.server->on("/erase", handleFullErase);
   }
 
   void initializeWifiManager() {
