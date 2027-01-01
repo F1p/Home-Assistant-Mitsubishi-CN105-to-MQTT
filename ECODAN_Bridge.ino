@@ -613,7 +613,6 @@ void setup() {
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   ClearSavedAPLock();  // A restart with a roam lock saved would otherwise only ever try that one AP
 #endif
-  DEBUGPORT.begin(DEBUGBAUD);  // Start Debug
 
   HEATPUMP_STREAM.begin(SERIAL_BAUD, SERIAL_CONFIG, FTCCable_RxPin, FTCCable_TxPin);  // Rx, Tx
   HeatPump.SetStream(&HEATPUMP_STREAM);
@@ -1301,7 +1300,9 @@ void MQTTWatchdog(void) {
   static bool ConnectedSinceBoot = false;
   static unsigned long LastPass = 0;
   static unsigned long DownFor = 0;  // Counts only while the network is up, a WiFi loss has its own handling
+#ifndef ARDUINO_WT32_ETH01
   static unsigned long NextWiFiReset = MQTT_WIFI_RESET_FIRST;
+#endif
 
   const unsigned long Now = millis();
   const unsigned long Elapsed = Now - LastPass;
@@ -1311,7 +1312,9 @@ void MQTTWatchdog(void) {
   if (Connected) { ConnectedSinceBoot = true; }
   if (Connected || !BrokerConfigured()) {
     DownFor = 0;
+#ifndef ARDUINO_WT32_ETH01
     NextWiFiReset = MQTT_WIFI_RESET_FIRST;
+#endif
     return;
   }
 #ifndef ARDUINO_WT32_ETH01
@@ -2509,7 +2512,8 @@ void SystemReport(void) {
 
   bool DHW_Mode = false;
   bool Non_HP_Mode = false;
-  float UnitSizeFactor, Instant_CoP;
+  float UnitSizeFactor = 1.1;  // As 8.5kW, the default Unit Size. Used if the size set over MQTT is not one of those below
+  float Instant_CoP;
   int CompressorFrequency;
   const bool CascadeMaster = HeatPump.Status.HasCascade && HeatPump.Status.IsCascadeMaster;  // Master FTC: no outdoor unit of its own, InputPower reads 0
 

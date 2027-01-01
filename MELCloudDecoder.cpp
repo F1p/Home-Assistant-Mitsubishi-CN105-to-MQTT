@@ -226,7 +226,7 @@ uint8_t MELCLOUDDECODER::CheckForSyncMsg1(MessageStruct *Message, uint8_t c) {
     BufferPos++;
     return false;
   }
-  Buffer[BufferPos] = c;
+  // The buffer is full: c is the first byte after the sync message, so it is not stored (that wrote past the end of the buffer)
   BufferPos = 0;
   memcpy(Message->Payload, &Buffer[0], 8);
   return true;
@@ -271,7 +271,7 @@ uint8_t MELCLOUDDECODER::CheckForSyncMsg2(MessageStruct *Message, uint8_t c) {
     BufferPos++;
     return false;
   }
-  Buffer[BufferPos] = c;
+  // As CheckForSyncMsg1(). Storing c here overwrote BufferPos in CheckForSyncMsg1(), which then wrote far outside its own buffer
   BufferPos = 0;
   memcpy(Message->Payload, &Buffer[0], 9);
   return true;
@@ -364,13 +364,8 @@ uint8_t MELCLOUDDECODER::BuildRxMessage(MessageStruct *Message, uint8_t c, MelCl
       Message->SyncByte = Buffer[0];
       Message->PacketType = Buffer[1];
 
-      if (Status->A2WDevice) {
-        Message->Preamble[0] = Buffer[2];
-        Message->Preamble[1] = Buffer[3];
-      } else {
-        Message->Preamble[2] = Buffer[2];
-        Message->Preamble[3] = Buffer[3];
-      }
+      Message->Preamble[0] = Buffer[2];
+      Message->Preamble[1] = Buffer[3];
 
       Message->PayloadSize = Buffer[4];
       Message->Checksum = c;

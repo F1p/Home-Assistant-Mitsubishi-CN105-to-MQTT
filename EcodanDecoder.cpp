@@ -720,7 +720,8 @@ void ECODANDECODER::Process0x14(uint8_t *Buffer, EcodanStatus *Status) {
 
 
 void ECODANDECODER::Process0x15(uint8_t *Buffer, EcodanStatus *Status) {
-  uint8_t PrimaryWaterPump, PrimaryWaterPumpSpeed, PumpPower, WaterPump2, WaterPump3a, ThreeWayValve, ThreeWayValve2, MixingStep;
+  uint8_t PrimaryWaterPump, PumpPower, WaterPump2, WaterPump3a, ThreeWayValve, ThreeWayValve2, MixingStep;
+  uint8_t PrimaryWaterPumpSpeed = Status->PrimaryWaterPumpSpeed;  // Keep the last known speed if the FTC reports a value not listed below
 
   for (int i = 1; i < 16; i++) {
     Array0x15[i] = Buffer[i];
