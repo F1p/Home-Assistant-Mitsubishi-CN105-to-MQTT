@@ -474,7 +474,7 @@ The setpoint is handed back when the compressor stops, the same as for heating.
 
 #### 3. DHW flow following
 
-While hot water is being heated the flow temperature rises far above the heating setpoint. When the FTC switched back to space heating, the flow would be more than 2.0C above the setpoint and the outdoor unit would stop. To prevent this, every **30 seconds** during hot water the bridge sets the Zone 1 flow setpoint to the actual flow temperature. With a Mixing Tank (SW2-6) on a single zone system this is the Zone 1 flow temperature (THW6), as that is what the FTC compares with the setpoint, so the setpoint does not rise to the hot water flow temperature.
+While hot water is being heated the flow temperature rises far above the heating setpoint. When the FTC switched back to space heating, the flow would be more than 2.0C above the setpoint and the outdoor unit would stop. To prevent this, every **30 seconds** during hot water the bridge sets the Zone 1 flow setpoint to the actual flow temperature. With a Mixing Tank (SW2-6) on a single zone system this is the Zone 1 flow temperature (THW6), as that is what the FTC compares with the setpoint, so the setpoint does not rise to the hot water flow temperature. It pauses during a defrost.
 
 Needs Zone 1 in Heating Flow mode and the Onboard Compensation Curve active for Zone 1 or Zone 2.
 
@@ -524,6 +524,7 @@ The Home Assistant **Short Cycle Protection State** sensor shows what is running
 | Short Cycle Lockout Active | Space heating and cooling are prohibited |
 | Post DHW Flow Temperature Letdown Active | Setpoint held 0.5C below the flow after hot water |
 | DHW Flow Temperature Following Active | Setpoint following the flow during hot water |
+| Curve Flow Temperature Letdown Active (+1.5C) | The curve has dropped and the setpoint is following the flow down to it |
 | Anti-Stop Flow Temperature Following Active (+1.5C) | The setpoint is this far above its starting point. `, at floor` is added when the floor ceiling applies |
 | Inactive | Short Cycle Protection is on, nothing is running |
 | Disabled | Short Cycle Protection is off |
