@@ -13,7 +13,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 // -- Supported Hardware -- //
-/* As sold Witty ESP8266 based               / Core 3.1.2 / Flash 4MB (1MB FS / 1MB OTA - 16KB Cache/48KB IRAM not shared) */
+/* DEPRECATED (1 Jan 2027): Witty ESP8266    / Core 3.1.2 / Flash 4MB (1MB FS / 1MB OTA - 16KB Cache/48KB IRAM not shared) */
 /* ESP32 AtomS3 Lite (ESP32S3 Dev Module)    / Core 3.1.1 / Flash 8M with SPIFFS (3MB APP / 1.5MB SPIFFS)                  */
 /* ESP32 Ethernet WT32-ETH01                 / Core 3.1.1 / Flash 4MB (1.9MB APP / 180KB SPIFFS)                           */
 
@@ -583,11 +583,11 @@ static bool eth_connected = false;
 #endif
 
 #if defined(ESP32) && !defined(ARDUINO_WT32_ETH01)
-#define ROAM_CHECK_INTERVAL 300000UL  // Vérification toutes les 5 min
-#define ROAM_FIRST_CHECK 20000UL      // Première vérification 20 s après chaque (re)connexion
-#define ROAM_WEAK_RSSI -70            // Au-dessus : signal correct, aucun scan
-#define ROAM_MIN_GAIN 8               // Gain minimum (dB) pour changer de borne
-#define ROAM_UNLOCK_AFTER 30000UL     // Borne choisie injoignable depuis 30 s : on accepte n'importe quelle borne
+#define ROAM_CHECK_INTERVAL 300000UL  // Check every 5 min
+#define ROAM_FIRST_CHECK 20000UL      // First check 20 s after each (re)connection
+#define ROAM_WEAK_RSSI -70            // Above this the signal is good enough, no scan
+#define ROAM_MIN_GAIN 8               // Minimum gain (dB) to change AP
+#define ROAM_UNLOCK_AFTER 30000UL     // Chosen AP unreachable for 30 s: accept any AP
 #define ROAM_CLEAR_LOCK_EVERY 2000UL  // Connected with the AP lock still saved: interval between attempts to clear it
 unsigned long RoamLastCheck = 0;
 unsigned long RoamLockMillis = 0;  // Last roam, unlock or lock clearing attempt
@@ -914,7 +914,7 @@ void loop() {
 #endif
     }  // Wait for 5 mins to try reconnects then force restart
 #if defined(ESP32) && !defined(ARDUINO_WT32_ETH01)
-    WiFiRoamUnlock(millis() - wifipreviousMillis);  // Patch local : relâche la borne choisie si elle a disparu
+    WiFiRoamUnlock(millis() - wifipreviousMillis);  // Release the chosen AP if it has gone
 #endif
     WiFiConnectedLastLoop = false;
   } else if (WiFi.status() != WL_CONNECTED && wifiManager.getConfigPortalActive()) {
@@ -4283,7 +4283,7 @@ void WiFiRoamHandler(bool JustConnected) {
 void WiFiRoamUnlock(unsigned long DisconnectedFor) {
   // Repeats every 30 s until connected (WiFiRoamHandler then clears RoamBssidLocked), in case an attempt does not start
   if (RoamBssidLocked && DisconnectedFor >= ROAM_UNLOCK_AFTER && millis() - RoamLockMillis >= ROAM_UNLOCK_AFTER) {
-    DEBUG_PRINTLN(F("WiFi roam: borne perdue, reconnexion sans verrouillage"));
+    DEBUG_PRINTLN(F("WiFi roam: AP lost, reconnecting without the AP lock"));
     WiFi.disconnect(false, false);
     RoamCount++;
     WiFi.begin(RoamSSID.c_str(), RoamPSK.c_str());
