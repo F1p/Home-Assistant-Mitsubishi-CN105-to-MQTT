@@ -3764,7 +3764,9 @@ void HeatingFlowFollower(void) {
   }
   target = roundToOneDecimal(target);
 
-  if (fabsf(target - fsp) >= 0.25f) {
+  // The last 0.1 - 0.2C down to the base is written too: left above it, following never ends, and a later curve drop is held back until the compressor stops
+  const bool backToBase = (!CurveLetdownActive && target <= FollowBase + 0.05f && fsp > target + 0.05f);
+  if (fabsf(target - fsp) >= 0.25f || backToBase) {
     HeatPump.SetFlowSetpoint(target, HeatPump.Status.HeatingControlModeZ1, ZONE1);  // Need to avoid overwriting by onboard weather curve..
     write_thermostats();
     HeatPump.Status.Zone1FlowTemperatureSetpoint = target;  // Optimistic, the FTC is slow to report it back
