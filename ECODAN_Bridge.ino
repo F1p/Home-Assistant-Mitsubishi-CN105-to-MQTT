@@ -763,6 +763,7 @@ void loop() {
   }
 
   MELCloud.Process();
+  MELCloudQueryReplyEngine();  // Answer the adapter now, not after the rest of the loop: its handshake is time critical
   wifiManager.process();
 
 
@@ -1264,7 +1265,10 @@ void loop() {
 
   // -- MELCloud Timeout -- //
   if (MELCloud_Adapter_Connected) {
-    if (millis() - MELCloud.LastMELCloudMessage() >= 60000) { MELCloud_Adapter_Connected = false; }  // If there is no MELCloud Message for 60s consider it disconnected
+    if (millis() - MELCloud.LastMELCloudMessage() >= 60000) {  // If there is no MELCloud Message for 60s consider it disconnected
+      MELCloud_Adapter_Connected = false;
+      MELCloud.Connected = false;  // Left set, the next loop marked the adapter as connected again
+    }
   } else {
     if (MELCloud.Connected) { MELCloud_Adapter_Connected = true; }  // If a MELCloud Message appears, set true again
   }
@@ -3003,10 +3007,12 @@ void StatusReport(void) {
   } else {
     doc[F("OutdoorSoftwareVersion")] = nullptr;
   }
-  if (MELCloud_Adapter_Connected) {
-    doc[F("MELCloud_Status")] = MELCloudStatusString[MELCloud.Status.MEL_Online];
-  } else {
+  if (!MELCloud_Adapter_Connected) {
     doc[F("MELCloud_Status")] = "Adapter Disconnected";
+  } else if (!MELCloud.Status.SessionActive) {
+    doc[F("MELCloud_Status")] = "Connecting";  // Heard from, but the handshake is not complete
+  } else {
+    doc[F("MELCloud_Status")] = MELCloudStatusString[MELCloud.Status.MEL_Online];
   }
   doc[F("MELCloud_Write_Blocking")] = unitSettings.BlockWriteFromMELCloud;
   strftime(TmBuffer, sizeof(TmBuffer), "%FT%T", &HeatPump.Status.DateTimeStamp);

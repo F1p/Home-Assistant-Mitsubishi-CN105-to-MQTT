@@ -22,6 +22,7 @@ uint8_t MELCLOUDDECODER::Process(uint8_t c) {
 
   if (BuildRxMessage(&RxMessage, c, &Status)) {
     ReturnValue = true;
+    if (RxMessage.PacketType == GET_REQUEST || RxMessage.PacketType == SET_REQUEST || RxMessage.PacketType == EXCONNECT_REQUEST) { Status.SessionActive = true; }  // Only sent once the handshake is complete
     if (RxMessage.PacketType == GET_REQUEST) {
       switch (RxMessage.Payload[0]) {
         case 0x01:
@@ -190,88 +191,32 @@ uint8_t MELCLOUDDECODER::Process(uint8_t c) {
 }
 
 
-uint8_t MELCLOUDDECODER::CheckForSyncMsg1(MessageStruct *Message, uint8_t c) {
-  static uint8_t Buffer[8];
-  static uint8_t BufferPos = 0;
+// Matches a fixed sync frame as it arrives. Returns true on its last byte: the adapter only waits a moment for the reply before it sends again or changes baud
+// rate, so it cannot wait for the byte after. A byte that does not fit starts the search again, and is itself tested as the first byte of a new frame
+static bool MatchSyncFrame(const uint8_t *Frame, uint8_t Length, uint8_t &Position, uint8_t c) {
+  if (c != Frame[Position]) { Position = 0; }
+  if (c != Frame[Position]) { return false; }
+  Position++;
+  if (Position < Length) { return false; }
+  Position = 0;
+  return true;
+}
 
-  if (BufferPos < 8) {
-    switch (BufferPos) {
-      case 0:
-        if (c != 0x02) return false;
-        break;
-      case 1:
-        if (c != 0xff) return false;
-        break;
-      case 2:
-        if (c != 0xff) return false;
-        break;
-      case 3:
-        if (c != 0x00) return false;
-        break;
-      case 4:
-        if (c != 0x00) return false;
-        break;
-      case 5:
-        if (c != 0x00) return false;
-        break;
-      case 6:
-        if (c != 0x00) return false;
-        break;
-      case 7:
-        if (c != 0x02) return false;
-        break;
-    }
-    Buffer[BufferPos] = c;
-    BufferPos++;
-    return false;
-  }
-  // The buffer is full: c is the first byte after the sync message, so it is not stored (that wrote past the end of the buffer)
-  BufferPos = 0;
-  memcpy(Message->Payload, &Buffer[0], 8);
+uint8_t MELCLOUDDECODER::CheckForSyncMsg1(MessageStruct *Message, uint8_t c) {
+  static const uint8_t Frame[8] = { 0x02, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x02 };
+  static uint8_t Position = 0;
+
+  if (!MatchSyncFrame(Frame, sizeof(Frame), Position, c)) { return false; }
+  memcpy(Message->Payload, Frame, sizeof(Frame));
   return true;
 }
 
 uint8_t MELCLOUDDECODER::CheckForSyncMsg2(MessageStruct *Message, uint8_t c) {
-  static uint8_t Buffer[9];
-  static uint8_t BufferPos = 0;
+  static const uint8_t Frame[9] = { 0x02, 0xff, 0xff, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00 };
+  static uint8_t Position = 0;
 
-  if (BufferPos < 9) {
-    switch (BufferPos) {
-      case 0:
-        if (c != 0x02) return false;
-        break;
-      case 1:
-        if (c != 0xff) return false;
-        break;
-      case 2:
-        if (c != 0xff) return false;
-        break;
-      case 3:
-        if (c != 0x01) return false;
-        break;
-      case 4:
-        if (c != 0x00) return false;
-        break;
-      case 5:
-        if (c != 0x00) return false;
-        break;
-      case 6:
-        if (c != 0x01) return false;
-        break;
-      case 7:
-        if (c != 0x00) return false;
-        break;
-      case 8:
-        if (c != 0x00) return false;
-        break;
-    }
-    Buffer[BufferPos] = c;
-    BufferPos++;
-    return false;
-  }
-  // As CheckForSyncMsg1(). Storing c here overwrote BufferPos in CheckForSyncMsg1(), which then wrote far outside its own buffer
-  BufferPos = 0;
-  memcpy(Message->Payload, &Buffer[0], 9);
+  if (!MatchSyncFrame(Frame, sizeof(Frame), Position, c)) { return false; }
+  memcpy(Message->Payload, Frame, sizeof(Frame));
   return true;
 }
 
@@ -607,6 +552,7 @@ void MELCLOUDDECODER::Process0x35(uint8_t *Buffer, MelCloudStatus *Status) {
 }*/
 
 void MELCLOUDDECODER::Process0xFF(uint8_t *Buffer, MelCloudStatus *Status, uint8_t type) {
+  Status->SessionActive = false;  // The adapter is (re)starting the handshake
   if (type == 0) {
     Status->MELRequest1 = true;  // Type 1
   } else {
