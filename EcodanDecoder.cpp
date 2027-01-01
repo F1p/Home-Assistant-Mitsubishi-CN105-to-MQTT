@@ -588,6 +588,8 @@ void ECODANDECODER::Process0x0F(uint8_t *Buffer, EcodanStatus *Status) {  // FTC
     Status->TH33 = ExtractUInt8_v5(Buffer, 12);                // FTC7 Only Parameters
     Status->Superheat = ExtractUInt8_v4(Buffer, 13);           // FTC7 Only Parameters
     Status->Subcool = ExtractUInt8_v3(Buffer, 14);             // FTC7 Only Parameters
+    // The same values as service codes 4, 5, 7, 6, 10, 8, 12 and 13, which are not requested when they are supplied here
+    Status->ServiceCodesAnswered |= (1UL << 4) | (1UL << 5) | (1UL << 6) | (1UL << 7) | (1UL << 8) | (1UL << 10) | (1UL << 12) | (1UL << 13);
   }
 }
 
@@ -991,6 +993,8 @@ void ECODANDECODER::Process0xA3(uint8_t *Buffer, EcodanStatus *Status) {
     // Data Packets
     Status->LastServiceCodeNumber = ServiceCode = Buffer[2];  // Decode the reply to Update the correct Value
 
+    if (ServiceCode < 32) { Status->ServiceCodesAnswered |= (1UL << ServiceCode); }
+
     // Process into the correct locations
     if (ServiceCode == 3) {
       Status->CompOpTimes = ExtractInt16_v2_Signed(Buffer, 4);  // Safe to parse as ExtractUInt16_v2 or *100 outside ESP
@@ -1208,7 +1212,7 @@ void ECODANDECODER::EncodeDHWSetpoint(float Setpoint) {
   TxMessage.Payload[0] = TX_MESSAGE_BASIC;
   TxMessage.Payload[1] = SET_HOT_WATER_SETPOINT;
 
-  ScaledTarget = Setpoint * 100;
+  ScaledTarget = lroundf(Setpoint * 100);  // Rounded, not truncated: 36.1f * 100 = 3609.9998 was sent as 36.09 (#99)
   UpperByte = (uint8_t)(ScaledTarget >> 8);
   LowerByte = (uint8_t)(ScaledTarget & 0x00ff);
 
@@ -1229,6 +1233,15 @@ void ECODANDECODER::EncodeControlMode(uint8_t ControlMode, uint8_t Zone) {
 }
 
 
+// Both zones in one message, for a change between heating and cooling: the zones cannot be in different directions
+void ECODANDECODER::EncodeControlModes(uint8_t ControlModeZ1, uint8_t ControlModeZ2) {
+  TxMessage.Payload[0] = TX_MESSAGE_BASIC;
+  TxMessage.Payload[1] = SET_HEATING_CONTROL_MODE_Z1 | SET_HEATING_CONTROL_MODE_Z2;
+  TxMessage.Payload[6] = ControlModeZ1;
+  TxMessage.Payload[7] = ControlModeZ2;
+}
+
+
 void ECODANDECODER::EncodePower(uint8_t Power) {
   TxMessage.Payload[0] = TX_MESSAGE_BASIC;
   TxMessage.Payload[1] = SET_SYSTEM_POWER;
@@ -1240,7 +1253,7 @@ void ECODANDECODER::EncodeRoomThermostat(float Setpoint, uint8_t ControlMode, ui
   uint8_t UpperByte, LowerByte;
   uint16_t ScaledTarget;
 
-  ScaledTarget = Setpoint * 100;
+  ScaledTarget = lroundf(Setpoint * 100);
   UpperByte = (uint8_t)(ScaledTarget >> 8);
   LowerByte = (uint8_t)(ScaledTarget & 0x00ff);
 
@@ -1268,7 +1281,7 @@ void ECODANDECODER::EncodeFlowTemperature(float Setpoint, uint8_t ControlMode, u
   TxMessage.Payload[2] = Zone;
 
   // DHW Anti 0 Setpoint
-  ScaledTarget = SetpointDHW * 100;
+  ScaledTarget = lroundf(SetpointDHW * 100);
   UpperByte = (uint8_t)(ScaledTarget >> 8);
   LowerByte = (uint8_t)(ScaledTarget & 0x00ff);
 
@@ -1280,7 +1293,7 @@ void ECODANDECODER::EncodeFlowTemperature(float Setpoint, uint8_t ControlMode, u
     TxMessage.Payload[1] = 0x80;
     TxMessage.Payload[6] = ControlMode;  // Thermostat or Flow Setpoint Flag (Thermostat = 0x00, Flow = 0x01/0x03 for Cooling)
 
-    ScaledTarget = Setpoint * 100;
+    ScaledTarget = lroundf(Setpoint * 100);
     UpperByte = (uint8_t)(ScaledTarget >> 8);
     LowerByte = (uint8_t)(ScaledTarget & 0x00ff);
 
@@ -1290,7 +1303,7 @@ void ECODANDECODER::EncodeFlowTemperature(float Setpoint, uint8_t ControlMode, u
   } else if (Zone == ZONE2) {
     TxMessage.Payload[7] = ControlMode;  // Thermostat or Flow Setpoint Flag
 
-    ScaledTarget = Setpoint * 100;
+    ScaledTarget = lroundf(Setpoint * 100);
     UpperByte = (uint8_t)(ScaledTarget >> 8);
     LowerByte = (uint8_t)(ScaledTarget & 0x00ff);
 
