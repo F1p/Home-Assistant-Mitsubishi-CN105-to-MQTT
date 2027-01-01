@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1300 765" font-family="Arial, Helvetica, sans-serif"><rect width="1300" height="765" fill="#ffffff"/><rect x="70" y="120" width="180" height="520" fill="#f6f6f3" stroke="#1a1a1a" stroke-width="2"/>
+<text x="160" y="92" font-size="20" text-anchor="middle" fill="#1a1a1a" font-weight="bold">U1  FTC</text>
+<text x="160" y="111" font-size="12" text-anchor="middle" fill="#1a1a1a">JST S05B-PASK-2 (CN105)</text>
+<text x="238" y="175" font-size="14" text-anchor="end" fill="#1a1a1a">+12 V</text>
+<text x="258" y="163" font-size="13" text-anchor="start" fill="#1a1a1a">1</text>
+<text x="238" y="235" font-size="14" text-anchor="end" fill="#1a1a1a">+5 V</text>
+<text x="258" y="223" font-size="13" text-anchor="start" fill="#1a1a1a">3</text>
+<text x="238" y="335" font-size="14" text-anchor="end" fill="#1a1a1a">Data to bridge</text>
+<text x="258" y="323" font-size="13" text-anchor="start" fill="#1a1a1a">4</text>
+<text x="238" y="435" font-size="14" text-anchor="end" fill="#1a1a1a">Data to FTC</text>
+<text x="258" y="423" font-size="13" text-anchor="start" fill="#1a1a1a">5</text>
+<text x="238" y="605" font-size="14" text-anchor="end" fill="#1a1a1a">GND</text>
+<text x="258" y="593" font-size="13" text-anchor="start" fill="#1a1a1a">2</text>
+<rect x="1050" y="120" width="180" height="520" fill="#f6f6f3" stroke="#1a1a1a" stroke-width="2"/>
+<text x="1140" y="92" font-size="20" text-anchor="middle" fill="#1a1a1a" font-weight="bold">U2  MEL</text>
+<text x="1140" y="111" font-size="12" text-anchor="middle" fill="#1a1a1a">JST S05B-PASK-2 (CN105)</text>
+<text x="1062" y="175" font-size="14" text-anchor="start" fill="#1a1a1a">+12 V</text>
+<text x="1042" y="163" font-size="13" text-anchor="end" fill="#1a1a1a">1</text>
+<text x="1062" y="235" font-size="14" text-anchor="start" fill="#1a1a1a">+5 V</text>
+<text x="1042" y="223" font-size="13" text-anchor="end" fill="#1a1a1a">3</text>
+<text x="1062" y="335" font-size="14" text-anchor="start" fill="#1a1a1a">Data to adapter</text>
+<text x="1042" y="323" font-size="13" text-anchor="end" fill="#1a1a1a">4</text>
+<text x="1062" y="435" font-size="14" text-anchor="start" fill="#1a1a1a">Data to bridge</text>
+<text x="1042" y="423" font-size="13" text-anchor="end" fill="#1a1a1a">5</text>
+<text x="1062" y="605" font-size="14" text-anchor="start" fill="#1a1a1a">GND</text>
+<text x="1042" y="593" font-size="13" text-anchor="end" fill="#1a1a1a">2</text>
+<polyline points="250,170 1050,170" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<polyline points="250,230 1050,230" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<polyline points="250,600 1050,600" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<text x="650" y="160" font-size="13" text-anchor="middle" fill="#1a1a1a">+12 V (passes through, not used by the bridge)</text>
+<rect x="520" y="290" width="260" height="240" fill="#f6f6f3" stroke="#1a1a1a" stroke-width="2"/>
+<text x="650" y="380" font-size="17" text-anchor="middle" fill="#1a1a1a" font-weight="bold">M5Stack</text>
+<text x="650" y="402" font-size="17" text-anchor="middle" fill="#1a1a1a" font-weight="bold">AtomS3 Lite</text>
+<text x="650" y="500" font-size="12" text-anchor="middle" fill="#1a1a1a">3V3, G5, G6: not connected</text>
+<polyline points="650,230 650,290" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<circle cx="650" cy="230" r="5" fill="#1a1a1a"/>
+<text x="650" y="308" font-size="13" text-anchor="middle" fill="#1a1a1a">5V</text>
+<polyline points="650,530 650,600" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<circle cx="650" cy="600" r="5" fill="#1a1a1a"/>
+<text x="650" y="522" font-size="13" text-anchor="middle" fill="#1a1a1a">GND</text>
+<text x="700" y="220" font-size="13" text-anchor="start" fill="#1a1a1a">+5 V</text>
+<text x="700" y="590" font-size="13" text-anchor="start" fill="#1a1a1a">GND</text>
+<polyline points="250,330 353.0,330" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<polyline points="417.0,330 520,330" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<rect x="353.0" y="319" width="64" height="22" fill="#fdecea" stroke="#b3261e" stroke-width="2.5"/>
+<text x="385.0" y="310" font-size="15" text-anchor="middle" fill="#b3261e" font-weight="bold">R1</text>
+<text x="385.0" y="360" font-size="14" text-anchor="middle" fill="#b3261e">470 Ω</text>
+<polygon points="494,330 480,324 480,336" fill="#1a1a1a"/>
+<polyline points="250,430 353.0,430" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<polyline points="417.0,430 520,430" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<rect x="353.0" y="419" width="64" height="22" fill="#fdecea" stroke="#b3261e" stroke-width="2.5"/>
+<text x="385.0" y="410" font-size="15" text-anchor="middle" fill="#b3261e" font-weight="bold">R2</text>
+<text x="385.0" y="460" font-size="14" text-anchor="middle" fill="#b3261e">470 Ω</text>
+<polygon points="276,430 290,424 290,436" fill="#1a1a1a"/>
+<polyline points="780,330 883.0,330" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<polyline points="947.0,330 1050,330" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<rect x="883.0" y="319" width="64" height="22" fill="#fdecea" stroke="#b3261e" stroke-width="2.5"/>
+<text x="915.0" y="310" font-size="15" text-anchor="middle" fill="#b3261e" font-weight="bold">R3</text>
+<text x="915.0" y="360" font-size="14" text-anchor="middle" fill="#b3261e">470 Ω</text>
+<polygon points="1024,330 1010,324 1010,336" fill="#1a1a1a"/>
+<polyline points="780,430 883.0,430" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<polyline points="947.0,430 1050,430" fill="none" stroke="#1a1a1a" stroke-width="2"/>
+<rect x="883.0" y="419" width="64" height="22" fill="#fdecea" stroke="#b3261e" stroke-width="2.5"/>
+<text x="915.0" y="410" font-size="15" text-anchor="middle" fill="#b3261e" font-weight="bold">R4</text>
+<text x="915.0" y="460" font-size="14" text-anchor="middle" fill="#b3261e">470 Ω</text>
+<polygon points="806,430 820,424 820,436" fill="#1a1a1a"/>
+<text x="530" y="335" font-size="14" text-anchor="start" fill="#1a1a1a">G38  Rx</text>
+<text x="530" y="435" font-size="14" text-anchor="start" fill="#1a1a1a">G39  Tx</text>
+<text x="770" y="335" font-size="14" text-anchor="end" fill="#1a1a1a">Tx  G7</text>
+<text x="770" y="435" font-size="14" text-anchor="end" fill="#1a1a1a">Rx  G8</text>
+<text x="70" y="45" font-size="22" text-anchor="start" fill="#1a1a1a" font-weight="bold">CN105 Proxy Carrier: proposed v2.2, series resistors on all data lines</text>
+<text x="70" y="690" font-size="15" text-anchor="start" fill="#b3261e" font-weight="bold">Red = new parts. Everything else is as v2.1, where R1 to R4 are plain tracks.</text>
+<text x="70" y="716" font-size="14" text-anchor="start" fill="#1a1a1a">R1 to R4: 470 Ω, 1 %, 0603, 0.1 W. Symbols show pins by function, not in physical order. Arrows show the direction of data.</text>
+<text x="70" y="740" font-size="14" text-anchor="start" fill="#1a1a1a">Drawn from the v2.1 Gerbers and the AtomS3 Lite pin map, as the repository has no schematic source. DRAFT: not built or tested.</text></svg>
