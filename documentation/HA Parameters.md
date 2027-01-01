@@ -264,6 +264,7 @@ The FTC holds the limit in its RAM, and only applies it while its System Operati
 | Heating or Cooling | The limit you set |
 | Off (idle) | 100%. The limit you set is still held, and applies when the compressor next runs Heating or Cooling |
 | Heating hot water | The FTC's own limit overrides yours, for example 70% for Eco hot water |
+| Defrosting | The FTC's own limit overrides yours: 100% during the defrost, then about 70% for around 10 minutes afterwards. It then goes back to the limit you set |
 
 Neither the FTC nor the bridge saves the limit. It is lost if the FTC loses power, but restarting the bridge does not change it.
 
@@ -272,7 +273,7 @@ The limit stays in place until you change it, so an automation that sets a limit
 
 In Home Assistant, type the value into the **Heat/Cool Compressor Limit** entity. It is an entry box rather than a slider, so a stray drag cannot stop the compressor. The entity is only available while the System Operation Mode is Heating or Cooling (and the bridge is online), because at other times the FTC reports 100% or its own hot water limit rather than yours. To change the limit at other times, for example to set it ahead of time or remove it during hot water, use MQTT.
 
-Over MQTT, send the value as a number to `<base topic>/Command/System/CompCapLimit`. This works in any mode. On an FTC older than FTC6 the value is ignored, and `Compressor Capacity Limit rejected` is shown in the bridge's debug log.
+Over MQTT, send the value as a number to `<base topic>/Command/System/CompCapLimit`. This works in any mode from firmware v7.1.7 (v7.1.5 and v7.1.6 ignored it unless the System Operation Mode was Heating or Cooling). On an FTC older than FTC6 the value is ignored, and `Compressor Capacity Limit rejected` is shown in the bridge's debug log.
 
 | Value sent | Limit applied |
 |-------|------------------|
@@ -294,7 +295,7 @@ data:
 ```
 
 ## Reading the limit
-`CompressorLimit` (in %, 100 = no limit) on the topic `<base topic>/Status/System` is the limit the FTC is applying right now, as in the table above. So it reads 100% while the FTC is idle, even when a lower limit is held. The Home Assistant entity shows the same value while it is available. After a change the new value shows straight away, then the value read back from the FTC at the next full read.
+`CompressorLimit` (in %, 100 = no limit) on the topic `<base topic>/Status/System` is the limit the FTC is applying right now, as in the table above. So it reads 100% while the FTC is idle, even when a lower limit is held, and changes by itself during and after a defrost. Your limit is not lost, so there is no need to send it again. The Home Assistant entity shows the same value while it is available. After a change the new value shows straight away, then the value read back from the FTC at the next full read.
 
 On the CN105 protocol the limit is byte 13 of the 0x34 set command, see [Protocol](Protocol.md).
 
