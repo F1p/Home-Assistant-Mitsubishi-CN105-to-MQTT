@@ -1419,6 +1419,7 @@ void ECODANDECODER::TransfertoBuffer(uint8_t msgtype, uint8_t bufferposition) {
   for (int i = 1; i < 17; i++) {
     BufferArray[bufferposition][i] = TxMessage.Payload[i - 1];
   }
+  PayloadWipe();  // Queued, so leave nothing behind for the next command: a service code in byte 2 was read as the compressor capacity flag
 }
 
 uint8_t ECODANDECODER::ReturnNextCommandType(uint8_t bufferposition) {

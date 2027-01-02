@@ -113,6 +113,8 @@ String Language = "_EN";
 
 
 bool update_in_progress = false;
+bool OTARestartPending = false;      // Firmware downloaded, waiting for RestartAllowed()
+unsigned long OTARestartMillis = 0;  // When the download finished
 String update_summary = "";
 
 #ifdef ARDUINO_M5STACK_ATOMS3
@@ -185,12 +187,12 @@ int Heart_Value = 0;        // Heatbeat ID
 
 unsigned long SERIAL_BAUD = 2400;
 bool shouldSaveConfig = false;
-const int deviceId_max_length = 15;
-const int hostname_max_length = 200;
-const int port_max_length = 10;
-const int user_max_length = 30;
-const int password_max_length = 50;
-const int basetopic_max_length = 30;
+const int deviceId_max_length = 16;  // Maximum characters plus the terminating null (here and below)
+const int hostname_max_length = 201;
+const int port_max_length = 11;
+const int user_max_length = 31;
+const int password_max_length = 51;
+const int basetopic_max_length = 31;
 const int webpass_min_length = 4;   // Web interface password (set from Home Assistant): minimum characters
 const int webpass_max_length = 33;  // 32 characters plus the terminating null
 bool ShortCycleProtectionActive = false;
@@ -430,17 +432,17 @@ PubSubClient MQTTClient2(NetworkClient2);
 ESPTelnet TelnetServer;
 
 // Delcare Global Scope for Non-Blocking, always active Portal with "TEMP" placeholder, real values populated later from filesystem
-WiFiManagerParameter custom_mqtt_server("server", "<b>Required</b> Primary MQTT Server (IP Address or DNS)", "TEMP", hostname_max_length);
-WiFiManagerParameter custom_mqtt_user("user", "Primary MQTT Username", "TEMP", user_max_length);
-WiFiManagerParameter custom_mqtt_pass("pass", "Primary MQTT Password", "TEMP", password_max_length);
-WiFiManagerParameter custom_mqtt_port("port", "Primary MQTT Server Port (Default: 1883)", "TEMP", port_max_length);
-WiFiManagerParameter custom_mqtt_basetopic("basetopic", "Primary MQTT Base Topic<br><font size='0.8em'>A unique topic name</font>", "TEMP", basetopic_max_length);
-WiFiManagerParameter custom_mqtt2_server("server2", "<hr><b>Optional</b> Secondary MQTT Server<br><font size='0.8em'>You can send data to a second MQTT broker, <b>leave default or blank if not in use</b></font>", "TEMP", hostname_max_length);
-WiFiManagerParameter custom_mqtt2_user("user2", "Secondary MQTT Username", "TEMP", user_max_length);
-WiFiManagerParameter custom_mqtt2_pass("pass2", "Secondary MQTT Password", "TEMP", password_max_length);
-WiFiManagerParameter custom_mqtt2_port("port2", "Secondary MQTT Server Port", "TEMP", port_max_length);
-WiFiManagerParameter custom_mqtt2_basetopic("basetopic2", "Secondary MQTT Base Topic", "TEMP", basetopic_max_length);
-WiFiManagerParameter custom_device_id("device_id", "<hr>Device ID<br><font size='0.8em'>Only modify if upgrading or changing hardware, copy your previous device ID over</font>", "TEMP", deviceId_max_length);
+WiFiManagerParameter custom_mqtt_server("server", "<b>Required</b> Primary MQTT Server (IP Address or DNS)", "TEMP", hostname_max_length - 1);
+WiFiManagerParameter custom_mqtt_user("user", "Primary MQTT Username", "TEMP", user_max_length - 1);
+WiFiManagerParameter custom_mqtt_pass("pass", "Primary MQTT Password", "TEMP", password_max_length - 1);
+WiFiManagerParameter custom_mqtt_port("port", "Primary MQTT Server Port (Default: 1883)", "TEMP", port_max_length - 1);
+WiFiManagerParameter custom_mqtt_basetopic("basetopic", "Primary MQTT Base Topic<br><font size='0.8em'>A unique topic name</font>", "TEMP", basetopic_max_length - 1);
+WiFiManagerParameter custom_mqtt2_server("server2", "<hr><b>Optional</b> Secondary MQTT Server<br><font size='0.8em'>You can send data to a second MQTT broker, <b>leave default or blank if not in use</b></font>", "TEMP", hostname_max_length - 1);
+WiFiManagerParameter custom_mqtt2_user("user2", "Secondary MQTT Username", "TEMP", user_max_length - 1);
+WiFiManagerParameter custom_mqtt2_pass("pass2", "Secondary MQTT Password", "TEMP", password_max_length - 1);
+WiFiManagerParameter custom_mqtt2_port("port2", "Secondary MQTT Server Port", "TEMP", port_max_length - 1);
+WiFiManagerParameter custom_mqtt2_basetopic("basetopic2", "Secondary MQTT Base Topic", "TEMP", basetopic_max_length - 1);
+WiFiManagerParameter custom_device_id("device_id", "<hr>Device ID<br><font size='0.8em'>Only modify if upgrading or changing hardware, copy your previous device ID over</font>", "TEMP", deviceId_max_length - 1);
 
 WiFiManager wifiManager;
 
@@ -771,12 +773,19 @@ void loop() {
 #ifdef ESP32
   otastatus = HttpsOTA.status();
   if (otastatus == HTTPS_OTA_SUCCESS) {
-    printCurrentTime();
-    DEBUG_PRINTLN(F("Firmware updated successfully - Rebooting..."));
-    update_summary = "Update Successful - Rebooting";
-    UpdateReport();  // Send MQTT Status out
-    delay(1000);
-    ESP.restart();
+    if (!OTARestartPending) {
+      OTARestartPending = true;
+      OTARestartMillis = millis();
+      update_in_progress = false;  // The download is finished, RestartAllowed() waits for it otherwise
+      printCurrentTime();
+      DEBUG_PRINTLN(F("Firmware updated successfully - Rebooting..."));
+      update_summary = ShortCycleProtectionActive ? "Update Successful - Rebooting after Short Cycle Lockout" : "Update Successful - Rebooting";
+      UpdateReport();  // Send MQTT Status out
+    }
+    if (RestartAllowed(millis() - OTARestartMillis)) {  // A lockout (or DHW boost) can start during the download, and its restore must reach the FTC first
+      delay(1000);
+      ESP.restart();
+    }
   } else if (otastatus == HTTPS_OTA_FAIL) {
     printCurrentTime();
     DEBUG_PRINTLN(F("Firmware Update Failed"));
@@ -1713,7 +1722,7 @@ void TriggerStateMachines(void) {
 void HeatPumpQueryStateEngine(void) {
   //DEBUG_PRINTLN("HeatPumpQueryStateEngine");
   if (AC.PrevConnected) {
-    if (cmd_queue_length == 0) {  // If there is no commands awaiting written
+    if (ac_cmd_queue_length == 0) {  // If there is no commands awaiting written
       //DEBUG_PRINTLN("AC Status State Machine");
       AC.StatusStateMachine();  // Full Read trigged by CurrentMessage
     }
@@ -1771,20 +1780,25 @@ void WriteStateEngine(void) {
     // A2W writes are held until the first read cycle is complete, and WriteStateMachine() is what normally clears a read pause,
     // so clear it here or a pause latched before the first full read never lifts.
     if (HeatPump.PrevConnected) { HeatPump.PauseStateMachine = false; }
-    if (AC.PrevConnected) { AC.WriteStateMachine(); }
+    if (AC.PrevConnected) {
+      cmd_queue_length = 0;  // A2W commands can't be written to an A2A unit, so drop them
+      cmd_queue_position = 1;
+      AC.WriteStateMachine();
+    }
   }
 }
 
 
 
 void MELCloudQueryReplyEngine(void) {
-  if (MELCloud.Status.ReplyNow) {
+  // 0xCE can only be answered once the unit has supplied it. Until then the reply waits, without holding up the handshake or heartbeat replies below
+  const bool AwaitingCE = (MELCloud.Status.ActiveMessage == 0xCE && !AC.Status.CE);
+  if (MELCloud.Status.ReplyNow && !AwaitingCE) {
     if (MELCloud.Status.ActiveMessage == 0x28 && MELCloud.Status.MEL_Online) {          // Toggle the Online High (MELCloud Only)
       Array0x28[11] = 1;                                                                // Set the FTC Bit
     } else if (MELCloud.Status.ActiveMessage == 0x28 && !MELCloud.Status.MEL_Online) {  // For other requests, low
       Array0x28[11] = 0;                                                                // Set the FTC Bit
     }
-    if (MELCloud.Status.ActiveMessage == 0xCE && !AC.Status.CE) { return; }  // Intercept and return
     MELCloud.ReplyStatus(MELCloud.Status.ActiveMessage);                     // Reply with the OK Message to MELCloud
     MELCloud.Status.ReplyNow = false;
     if (MELCloud.Status.ActiveMessage == 0x32 || MELCloud.Status.ActiveMessage == 0x33 || MELCloud.Status.ActiveMessage == 0x34 || MELCloud.Status.ActiveMessage == 0x35) {  // The write commands for A2W
@@ -1801,6 +1815,7 @@ void MELCloudQueryReplyEngine(void) {
   } else if (MELCloud.Status.MELRequest1) {
     MELCloud.MELNegotiate1(AC.PrevConnected);  // Reply to the connect request
     MELCloud.Status.MELRequest1 = false;
+    MELCloud.Status.ReplyNow = false;  // New session: drop any reply still waiting from the last one
   } else if (MELCloud.Status.MELRequest2) {
     MELCloud.MELNegotiate2();  // Reply to the connect request
     MELCloud.Status.MELRequest2 = false;
@@ -1814,6 +1829,19 @@ void MELCloudQueryReplyEngine(void) {
 
 void MQTTonDisconnect(void* response) {
   DEBUG_PRINTLN(F("MQTT Disconnect"));
+}
+
+bool IsSetpointTopic(const String& Topic) {
+  return Topic == MQTTCommandZone1NoModeSetpoint || Topic == MQTTCommand2Zone1NoModeSetpoint || Topic == MQTTCommandZone1FlowSetpoint || Topic == MQTTCommand2Zone1FlowSetpoint
+         || Topic == MQTTCommandZone2NoModeSetpoint || Topic == MQTTCommand2Zone2NoModeSetpoint || Topic == MQTTCommandZone2FlowSetpoint || Topic == MQTTCommand2Zone2FlowSetpoint
+         || Topic == MQTTCommandHotwaterSetpoint || Topic == MQTTCommand2HotwaterSetpoint;
+}
+
+// True when the payload starts with a number, the same way toFloat() reads it. "nan" and "inf" are read as numbers by strtof(), so they are refused too
+bool IsNumericPayload(const String& Payload) {
+  char* End = nullptr;
+  const float Value = strtof(Payload.c_str(), &End);
+  return End != Payload.c_str() && isfinite(Value);
 }
 
 void MQTTonData(char* topic, byte* payload, unsigned int length) {
@@ -1830,16 +1858,28 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
     DEBUG_PRINTLN(Payload.c_str());
   }
 
+  // Temperature setpoints must be a number: toFloat() returns 0 for an empty or text payload (e.g. "unavailable"), which would be written as a 0C setpoint
+  if (IsSetpointTopic(Topic) && !IsNumericPayload(Payload)) {
+    DEBUG_PRINTLN(F("Setpoint rejected: must be a number"));
+    return;
+  }
+
   // Service Codes
   if ((Topic == MQTTCommandSystemService) || (Topic == MQTTCommand2SystemService)) {
     if (Payload.toInt() == 999) {
       DEBUG_PRINTLN(F("FTC Bridge Restart Request"));
+      if (ShortCycleProtectionActive) {  // The user's Server Control Mode + prohibits are only held in memory during a lockout, a restart would leave the zones prohibited
+        DEBUG_PRINTLN(F("Restart blocked during Short Cycle Lockout"));
+        update_summary = "Restart blocked during Short Cycle Lockout - please try again later";
+        UpdateReport();  // Send MQTT Status out
+      } else {
 #ifdef ESP8266
-      ESP.reset();
+        ESP.reset();
 #endif
 #ifdef ESP32
-      ESP.restart();
+        ESP.restart();
 #endif
+      }
     } else if (Payload.toInt() == 998) {
       DEBUG_PRINTLN(F("Disconnecting from FTC"));
       HeatPump.Disconnect();
@@ -1859,14 +1899,19 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
         update_summary = "Warning! WiFi signal weak";
         UpdateReport();  // Send MQTT Status out
       }
-      if (NormalHWBoostOperating != 1 && LatestFirmwareVersion != FirmwareVersion) {
+      if (NormalHWBoostOperating == 1) {  // Skip OTA updates when running Norm DHW or this status would be lost mid-run
+        update_summary = "Update blocked during DHW Boost - please try again later";
+        UpdateReport();                         // Send MQTT Status out
+      } else if (ShortCycleProtectionActive) {  // As above, the lockout status would be lost and the zones left prohibited
+        update_summary = "Update blocked during Short Cycle Lockout - please try again later";
+        UpdateReport();  // Send MQTT Status out
+      } else if (LatestFirmwareVersion == FirmwareVersion) {
+        update_summary = "Already on the latest version";
+        UpdateReport();  // Send MQTT Status out
+      } else {
 #ifdef ESP32  // Define the M5Stack AtomS3
         InstallOTAUpdates();
 #endif
-      }  // Skip OTA updates when running Norm DHW or this status would be lost mid-run
-      else {
-        update_summary = "Update blocked during DHW Boost - please try again later";
-        UpdateReport();  // Send MQTT Status out
       }
     } else if (Payload.toInt() == 994) {
       DEBUG_PRINTLN(F("Requested Bridge Latest Firmware Available"));
@@ -3249,11 +3294,12 @@ void ACReport(void) {
   }
 
 
-  String FltCodeString = String(FltCodeLetterOne[HeatPump.Status.FltCode1]) + String(FltCodeLetterTwo[HeatPump.Status.FltCode2]);
-  if (FltCodeString == "A0") {
+  if (AC.Status.FltCode1 == 0 && AC.Status.FltCode2 == 0) {  // "A0"
     doc[F("FltCode")] = String("Normal");
-  } else {
-    doc[F("FltCode")] = String(FltCodeString);
+  } else if (AC.Status.FltCode1 < 8 && AC.Status.FltCode2 < 22) {  // Within FltCodeLetterOne / FltCodeLetterTwo
+    doc[F("FltCode")] = String(FltCodeLetterOne[AC.Status.FltCode1]) + String(FltCodeLetterTwo[AC.Status.FltCode2]);
+  } else {  // Not a known letter pair, show the raw values
+    doc[F("FltCode")] = String("0x") + String(AC.Status.FltCode1, HEX) + String(" 0x") + String(AC.Status.FltCode2, HEX);
   }
 
   doc[F("InPwr")] = AC.Status.InputPower;
@@ -3452,10 +3498,10 @@ double round0(double value) {
   return (int)(value);
 }
 double round1(double value) {
-  return (int)(value * 10 + 0.5) / 10.0;
+  return lround(value * 10) / 10.0;  // (int)(x + 0.5) rounds negative values the wrong way, -3.0 was published as -2.9
 }
 double round2(double value) {
-  return (int)(value * 100 + 0.5) / 100.0;
+  return lround(value * 100) / 100.0;
 }
 
 String decimalToBinary(int decimal) {
@@ -4008,6 +4054,7 @@ void CalculateCompCurve(void) {
 
     // Apply Clamping based on FTC Settings For Min/Max Flow Temperature
     if (Z1_CurveFSP > HeatPump.Status.FlowTempMax) { Z1_CurveFSP = HeatPump.Status.FlowTempMax; }  // Protect UFH from high temp
+    if (Z2_CurveFSP > HeatPump.Status.FlowTempMax) { Z2_CurveFSP = HeatPump.Status.FlowTempMax; }
     //if (Z1_CurveFSP < HeatPump.Status.FlowTempMin) { Z1_CurveFSP = HeatPump.Status.FlowTempMin; }   // Removed due to Cooling
 
     // Write the Flow Setpoints to Heat Pump. The curve is in 0.1C steps: compared with a tolerance, so a value the FTC reports back slightly differently is not rewritten every 5 min (#99)
@@ -4250,7 +4297,7 @@ void WiFiRoamHandler(bool JustConnected) {
     if (millis() - RoamLastCheck < ROAM_CHECK_INTERVAL) { return; }
     RoamLastCheck = millis();
     if (WiFi.RSSI() > ROAM_WEAK_RSSI) { return; }
-    if (WiFi.scanNetworks(true, false) == WIFI_SCAN_FAILED) { return; }  // Scan asynchrone : la boucle CN105 continue
+    if (WiFi.scanNetworks(true, false) == WIFI_SCAN_FAILED) { return; }  // Asynchronous scan: the CN105 loop keeps running
     RoamScanRunning = true;
     return;
   }

@@ -181,8 +181,8 @@ String MQTTCommand2AC = MQTT_2_COMMAND_AC;
 
 
 
-char snprintbuffer[41] = "";
-char DeviceID[15] = "";
+char snprintbuffer[hostname_max_length] = "";  // Sized for the longest setting copied through it
+char DeviceID[deviceId_max_length] = "";
 const char ClientPrefixA2W[14] = "EcodanBridge-";  // Keep Static for A2W users updating from < v7 to prevent new device creation
 const char ClientPrefixA2A[14] = "MitsiBridge-";   // Add new for A2A
 char WiFiHostname[40] = "";
@@ -254,6 +254,15 @@ void SetDeviceDefaults() {
   MQTT_2_BASETOPIC = mqttSettings.baseTopic2;
 }
 
+// Echo the settings to the debug port (Telnet, no login) with the passwords hidden. Changes doc, so only call it once doc is finished with
+void PrintConfig(JsonDocument& doc) {
+  doc[mqttSettings.wm_mqtt_password_identifier] = "********";
+  doc[mqttSettings.wm_mqtt2_password_identifier] = "********";
+  doc[unitSettings.webpass_identifier] = "********";
+  serializeJson(doc, DEBUGPORT);
+  DEBUG_PRINTLN();
+}
+
 void readSettingsFromConfig() {
 
   // Read configuration from LittleFS JSON
@@ -277,14 +286,14 @@ void readSettingsFromConfig() {
           if (error) {
             DEBUG_PRINT(F("Failed to read file: "));
             DEBUG_PRINTLN(error.c_str());
+            SetDeviceDefaults();  // Damaged file: not the 000000000000 placeholder. Not saved here, so the file is only replaced once a setting is changed
           } else {
-            // Web interface password: load it first, then mask it so it is not echoed to the debug port
+            // Web interface password
             if (!doc[unitSettings.webpass_identifier].isNull()) {
               const char* storedWebPass = doc[unitSettings.webpass_identifier];
               if (storedWebPass != nullptr && IsValidWebPassword(String(storedWebPass))) {
                 strcpy(unitSettings.WebPassword, storedWebPass);
               }
-              doc[unitSettings.webpass_identifier] = "********";
             } else {                    // For upgrading from earlier firmware, create the entry
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
@@ -293,9 +302,6 @@ void readSettingsFromConfig() {
             } else {                    // For upgrading from earlier firmware, create the entry (keeps the build default: login on for WiFi, off for Ethernet until a password is set)
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
-            DEBUG_PRINTLN(F("Parsed JSON: "));
-            serializeJson(doc, DEBUGPORT);
-            DEBUG_PRINTLN();
 
             // Build in safety check, otherwise ESP will crash out and you can't get back in
             if (!doc[mqttSettings.wm_device_id_identifier].isNull()) {
@@ -438,7 +444,12 @@ void readSettingsFromConfig() {
             } else {                    // For upgrading from earlier firmware, create the entry
               shouldSaveConfig = true;  // Save config after exit to update the file
             }
+
+            DEBUG_PRINTLN(F("Parsed JSON: "));
+            PrintConfig(doc);  // Last: masks the passwords in doc, so everything above must have been read from it
           }
+        } else {
+          SetDeviceDefaults();  // Could not be opened, as below
         }
         configFile.close();
       } else {
@@ -604,9 +615,7 @@ void readSettingsFromConfig() {
         DEBUG_PRINTLN(F("[FAILED]"));
       } else {
         DEBUG_PRINTLN(F("[DONE]"));
-        doc[unitSettings.webpass_identifier] = "********";  // Do not echo the web interface password to the debug port
-        serializeJson(doc, DEBUGPORT);
-        DEBUG_PRINTLN();
+        PrintConfig(doc);
 #ifndef ARDUINO_WT32_ETH01
         if (WiFi.status() == WL_CONNECTED) {
           DEBUG_PRINTLN(F("Restarting Web Server..."));  // Restart the web server now it's on WiFi
@@ -695,17 +704,17 @@ void readSettingsFromConfig() {
     wifiManager.setTitle("Mitsi Bridge");
 
     // Set or Update the values
-    custom_device_id.setValue(mqttSettings.deviceId, deviceId_max_length);
-    custom_mqtt_server.setValue(mqttSettings.hostname, hostname_max_length);
-    custom_mqtt_port.setValue(mqttSettings.port, port_max_length);
-    custom_mqtt_user.setValue(mqttSettings.user, user_max_length);
-    custom_mqtt_pass.setValue(mqttSettings.password, password_max_length);
-    custom_mqtt_basetopic.setValue(mqttSettings.baseTopic, basetopic_max_length);
-    custom_mqtt2_server.setValue(mqttSettings.hostname2, hostname_max_length);
-    custom_mqtt2_port.setValue(mqttSettings.port2, port_max_length);
-    custom_mqtt2_user.setValue(mqttSettings.user2, user_max_length);
-    custom_mqtt2_pass.setValue(mqttSettings.password2, password_max_length);
-    custom_mqtt2_basetopic.setValue(mqttSettings.baseTopic2, basetopic_max_length);
+    custom_device_id.setValue(mqttSettings.deviceId, deviceId_max_length - 1);
+    custom_mqtt_server.setValue(mqttSettings.hostname, hostname_max_length - 1);
+    custom_mqtt_port.setValue(mqttSettings.port, port_max_length - 1);
+    custom_mqtt_user.setValue(mqttSettings.user, user_max_length - 1);
+    custom_mqtt_pass.setValue(mqttSettings.password, password_max_length - 1);
+    custom_mqtt_basetopic.setValue(mqttSettings.baseTopic, basetopic_max_length - 1);
+    custom_mqtt2_server.setValue(mqttSettings.hostname2, hostname_max_length - 1);
+    custom_mqtt2_port.setValue(mqttSettings.port2, port_max_length - 1);
+    custom_mqtt2_user.setValue(mqttSettings.user2, user_max_length - 1);
+    custom_mqtt2_pass.setValue(mqttSettings.password2, password_max_length - 1);
+    custom_mqtt2_basetopic.setValue(mqttSettings.baseTopic2, basetopic_max_length - 1);
 
     // Add the custom MQTT parameters here
     wifiManager.addParameter(&custom_mqtt_server);
@@ -936,7 +945,7 @@ void readSettingsFromConfig() {
           Config["options"][3] = "Cooling Temperature";
           Config["options"][4] = "Cooling Flow";
           Config["options"][5] = "Dry Up";
-          Config["options"][6] = "Cooling Compensation";
+          Config["options"][6] = "Cool Compensation";  // Must match the state template and the command handler
         }
         MQTT_DISCOVERY_TOPIC = String(MQTT_DISCOVERY_TOPICS[4]);
       }

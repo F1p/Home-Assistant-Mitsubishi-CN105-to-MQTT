@@ -551,19 +551,19 @@ void ACDECODER::PayloadWipe(void) {
 
 
 void ACDECODER::TransfertoBuffer(uint8_t msgtype, uint8_t bufferposition) {
-  BufferArray[bufferposition][0] = msgtype;
+  ACBufferArray[bufferposition][0] = msgtype;
   for (int i = 1; i < 17; i++) {
-    BufferArray[bufferposition][i] = TxMessage.Payload[i - 1];
+    ACBufferArray[bufferposition][i] = TxMessage.Payload[i - 1];
   }
 }
 
 uint8_t ACDECODER::ReturnNextCommandType(uint8_t bufferposition) {
-  return BufferArray[bufferposition][0];
+  return ACBufferArray[bufferposition][0];
 }
 
 void ACDECODER::EncodeNextCommand(uint8_t bufferposition) {
   for (int i = 1; i < 17; i++) {
-    TxMessage.Payload[i - 1] = BufferArray[bufferposition][i];
+    TxMessage.Payload[i - 1] = ACBufferArray[bufferposition][i];
   }
 }
 
