@@ -57,6 +57,7 @@
 #include "HttpsOTAUpdate.h"
 #include <esp_wifi.h>
 #include <esp_partition.h>
+#include <esp_ota_ops.h>
 
 #ifdef ARDUINO_WT32_ETH01
 #include <Arduino.h>
@@ -772,7 +773,9 @@ void loop() {
 
 #ifdef ESP32
   otastatus = HttpsOTA.status();
-  if (otastatus == HTTPS_OTA_SUCCESS) {
+  // The library never clears its failed flag, so after one failed update it can't report a successful retry. A changed boot partition shows the new firmware is installed
+  const bool OTAInstalled = update_in_progress && esp_ota_get_boot_partition() != esp_ota_get_running_partition();
+  if (otastatus == HTTPS_OTA_SUCCESS || OTAInstalled || OTARestartPending) {
     if (!OTARestartPending) {
       OTARestartPending = true;
       OTARestartMillis = millis();
@@ -786,7 +789,7 @@ void loop() {
       delay(1000);
       ESP.restart();
     }
-  } else if (otastatus == HTTPS_OTA_FAIL) {
+  } else if (otastatus == HTTPS_OTA_FAIL && update_in_progress) {  // Once per attempt, the status stays at failed
     printCurrentTime();
     DEBUG_PRINTLN(F("Firmware Update Failed"));
     update_summary = "Update Failed";
@@ -1092,18 +1095,20 @@ void loop() {
 
 #endif
 
-  // -- Normal DHW Boost Handler (Enter SCM > Remove DHW Prohibit > Remain or Exit SCM) -- //
-  if ((HeatPump.Status.LastSystemOperationMode == 1 || HeatPump.Status.LastSystemOperationMode == 6) && HeatPump.Status.SystemOperationMode != 1 && NormalHWBoostOperating == 1) {
-    RestoreDHWBoostState();      // Restore Server Control Mode + Prohibits (left with the Short Cycle lockout if one is active)
-    WriteInProgress = true;      // Wait For OK
-    NormalHWBoostOperating = 0;  // Don't enter again
-  }
   // Edge triggered on the mode seen at the previous pass. LastSystemOperationMode is only updated when 0x26 is read again (once per read cycle), so testing it
   // here stayed true on every pass until then: PostDHWTimer was re-armed and its safety cap restarted on each pass, and when the hand back conditions were already
   // met, post_dhw_flow_follower() ran CalculateCompCurve() (JSON parse, FTC write, CompCurve publish to both brokers) on every pass for up to a whole read cycle
   const uint8_t SysOpModeNow = HeatPump.Status.SystemOperationMode;
   const bool DHWRunEnded = (SysOpModeLastLoop == 1 && SysOpModeNow != 1) || (SysOpModeLastLoop == 6 && SysOpModeNow != 6);
   SysOpModeLastLoop = SysOpModeNow;
+
+  // -- Normal DHW Boost Handler (Enter SCM > Remove DHW Prohibit > Remain or Exit SCM) -- //
+  // On the same edge: a boost requested straight after an earlier hot water run was ended at once while LastSystemOperationMode still showed that run
+  if (DHWRunEnded && SysOpModeNow != 1 && NormalHWBoostOperating == 1) {
+    RestoreDHWBoostState();      // Restore Server Control Mode + Prohibits (left with the Short Cycle lockout if one is active)
+    WriteInProgress = true;      // Wait For OK
+    NormalHWBoostOperating = 0;  // Don't enter again
+  }
   if (DHWRunEnded && (DHWFlowFollowingActive || DHWFollowedThisRun)) {
     PostDHWTimer = true;                  // Start timing
     postdhwfspdurationMillis = millis();  // Start the post DHW timer
@@ -2043,6 +2048,8 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
     HeatPump.ForceDHW(Payload.toInt());
     HeatPump.Status.HotWaterBoostActive = Payload.toInt();
   } else if ((Topic == MQTTCommandHotwaterNormalBoost) || (Topic == MQTTCommand2HotwaterNormalBoost)) {
+    const bool BoostRequest = (Payload.toInt() == 1);
+    if (BoostRequest == (NormalHWBoostOperating == 1)) { return; }  // Already in that state: a second ON would save the boost's own Server Control Mode as the user's, an OFF with no boost would restore an old one
     MQTTWriteReceived("MQTT Set Normal DHW Boost", 16);
     if (Payload.toInt() == 1) {                // Turn ON
       SaveDHWBoostState();                     // Record Server Control Mode + Prohibits to restore when the boost ends
@@ -2141,11 +2148,11 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
     }
     write_thermostats();
   } else if ((Topic == MQTTCommandSystemUnitSize) || (Topic == MQTTCommand2SystemUnitSize)) {
-    MQTTWriteReceived("MQTT Set Unit Size", 15);
+    DEBUG_PRINTLN(F("MQTT Set Unit Size"));  // A bridge setting, so no MQTTWriteReceived(): with nothing to write to the FTC, WriteInProgress stayed set and held up the flow following
     unitSettings.UnitSize = Payload.toFloat();
     shouldSaveConfig = true;  // Write the data to JSON file so if device reboots it is saved
   } else if ((Topic == MQTTCommandSystemGlycol) || (Topic == MQTTCommand2SystemGlycol)) {
-    MQTTWriteReceived("MQTT Set Glycol Strength", 15);
+    DEBUG_PRINTLN(F("MQTT Set Glycol Strength"));  // A bridge setting, as above
     if (Payload == String("0%")) {
       unitSettings.GlycolStrength = 4.18;
     } else if (Payload == String("10%")) {
@@ -2177,7 +2184,7 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
       DEBUG_PRINTLN(F("Web Interface Password rejected: must be 4 to 32 printable ASCII characters"));
     }
   } else if ((Topic == MQTTCommandSystemCompCurve) || (Topic == MQTTCommand2SystemCompCurve)) {
-    MQTTWriteReceived("MQTT Set Comp Curve", 15);
+    DEBUG_PRINTLN(F("MQTT Set Comp Curve"));  // A bridge setting, as above. If the new curve does write, WriteStateMachine() sets WriteInProgress when it is sent
     JsonDocument doc;
     DeserializationError error = deserializeJson(doc, Payload);
     if (error) {
@@ -2334,7 +2341,7 @@ void MQTTonData(char* topic, byte* payload, unsigned int length) {
       CalculateCompCurve();  // Recalculate after modification
     }
   } else if ((Topic == MQTTCommandSystemActvCtrl) || (Topic == MQTTCommand2SystemActvCtrl)) {
-    MQTTWriteReceived("MQTT Set Active Control", 15);
+    DEBUG_PRINTLN(F("MQTT Set Active Control"));  // A bridge setting, as above
     if (Payload.toInt() == 1) {
       unitSettings.shortcycleprotectionenabled = true;
       CompressorPeriodsChanged = true;  // Evaluate the last two compressor periods straight away
@@ -4241,7 +4248,8 @@ void InstallOTAUpdates(void) {
   DEBUG_PRINT(F("Starting Update - Downloading from "));                                                                                    // Publish the update in progress status
   update_in_progress = true;                                                                                                                // Set the flag for discovery again
   UpdateReport();                                                                                                                           // Publish that an update has started
-  String TargetURL = "https://witty.house/ecodanbridge/ECODAN_Bridge_" + OTADeviceType + "_v" + LatestFirmwareVersion + Language + ".bin";  // Form the Target URL
+  static String TargetURL;  // The download task keeps a pointer to this text, so it must outlive this function
+  TargetURL = "https://witty.house/ecodanbridge/ECODAN_Bridge_" + OTADeviceType + "_v" + LatestFirmwareVersion + Language + ".bin";  // Form the Target URL
   DEBUG_PRINTLN(TargetURL);                                                                                                                 // Print Target Download URL
   HttpsOTA.begin(TargetURL.c_str(), ISGR_root_ca);                                                                                          // Begin the update
 }
