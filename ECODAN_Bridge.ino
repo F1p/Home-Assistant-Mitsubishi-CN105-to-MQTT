@@ -211,10 +211,10 @@ const float DHW_Follow_Min_Change = 0.5;         // DHW flow following rewrites 
                                                  // so the read cycle never completed during Hot Water. 1.0 halves the writes again, but the FSP can then lag the flow by up to 1.0C at the hand back
 
 // -- Floor-aware Anti-Stop Flow Following (7.1.3) -- //
-const float FOLLOW_MARGIN = 1.0;                      // Following holds FSP this far below the measured flow (fewest FTC frequency step-ups in logged data)
-const float FOLLOW_STEP_UP_ERR = 1.5;                 // Follow up once flow - FSP reaches this (the FTC stops the outdoor unit at > +2.0C, flow reads in 0.5C steps)
+const float FOLLOW_MARGIN = 0.7;                      // Following holds FSP this far below the measured flow. Logged (Dec 2026, curve drops aside): 1 stop in 244h with the flow under 0.95C above FSP, 0.34/h at 1.0C
+const float FOLLOW_STEP_UP_ERR = 1.2;                 // Follow up once flow - FSP reaches this: one 0.5C sensor step above FOLLOW_MARGIN (logged: 1.3 stops/h at 1.5C, and always above 2.0C)
 const float FOLLOW_FAST_LEAD = 3.0;                   // On a fast flow rise the FSP goes this far ABOVE the flow, limited by the ceiling (#91)
-const float FOLLOW_STEP_DOWN_ERR = 0.5;               // Follow down once flow - FSP falls to this, before it reaches 0 (logged: ~30+ step-ups/h with flow at or below FSP)
+const float FOLLOW_STEP_DOWN_ERR = 0.2;               // Follow down once flow - FSP falls to this, one sensor step below FOLLOW_MARGIN, before it reaches 0 (logged: ~30+ step-ups/h with flow at or below FSP)
 const int FLOOR_BUCKETS = 41;                         // 1C outdoor buckets, -20C .. +20C (clamped at the ends)
 const int FLOOR_MIN_VALID_HZ = 10;                    // Lowest frequency accepted as a floor. Some compressors reduce to 16Hz, so nothing above this is assumed
 const unsigned long FLOOR_LEARN_RUN_S = 900;          // Ignore the first 15 min of a run (16Hz > 20Hz > floor start ramp, cold start ramp up)
@@ -233,13 +233,14 @@ uint8_t FollowLowReads = 0;  // Consecutive reads at or below FOLLOW_STEP_DOWN_E
 // -- Curve Letdown -- //
 // Used when the Zone 1 Comp Curve drops (end of a boost, setback, room influence) while the flow is still warm. Nothing here is a flow temperature, frequency, outdoor
 // temperature or time to cool: those differ with unit size, emitters and water volume. Only the FTC's +2.0C rule, the 0.5C sensor step and the measured flow are used.
-const float LETDOWN_GAP = 1.5;                        // The FSP is held this far below the highest recent flow: one 0.5C sensor step inside the FTC's +2.0C stop
+const float LETDOWN_GAP = 0.7;                        // The FSP is held this far below the highest recent flow, as FOLLOW_MARGIN. Logged: the compressor slows most at 0.45 - 0.95C, a larger gap only adds stops
+const float LETDOWN_GAP_LOW = 0.5;                    // Used instead until the next reboot if this unit has stopped twice straight after a letdown write
 const float LETDOWN_MIN_DROP = 0.5;                   // Smaller curve changes (normal weather drift) are written straight away, as before
 const unsigned long LETDOWN_STALL_MS = 1200000;       // Hand over to normal following after 20 min without the flow falling another 0.5C (compressor at its minimum)
 const unsigned long LETDOWN_MAX_MS = 3600000;         // ...or after 60 min in total
 const unsigned long LETDOWN_STOP_WINDOW_MS = 90000;   // An outdoor unit stop this soon after a letdown write counts against LETDOWN_GAP
 bool CurveLetdownActive = false;
-float LetdownGapNow = LETDOWN_GAP;  // Drops to FOLLOW_MARGIN until the next reboot if this unit has stopped twice straight after a letdown write
+float LetdownGapNow = LETDOWN_GAP;  // Drops to LETDOWN_GAP_LOW until the next reboot if this unit has stopped twice straight after a letdown write
 uint8_t LetdownStops = 0;
 float LetdownStartFSP = 0;             // FSP when the letdown started: the overshoot cap is counted from here until it ends
 float LetdownLowest = 0;               // Lowest "highest recent flow" so far, to measure progress
@@ -3220,7 +3221,7 @@ void ActiveControlReport(void) {
   doc[F("FlowTemp_Target")] = FlowTemp_Target;
   doc[F("FlowIncrementCounter")] = Flow_Inc_Count;
   doc[F("FollowOffset")] = roundToOneDecimal(FollowOffset);
-  doc[F("LetdownGap")] = roundToOneDecimal(LetdownGapNow);  // 1.5, or 1.0 if this unit has stopped twice straight after a letdown write
+  doc[F("LetdownGap")] = roundToOneDecimal(LetdownGapNow);  // 0.7, or 0.5 if this unit has stopped twice straight after a letdown write
   doc[F("LearnedFloorHz")] = FloorHzNow;  // 0 = not yet learned for the current outdoor temperature
   doc[F("AtFloor")] = AtFloorNow ? 1 : 0;
   doc[F("FloorAllowance")] = unitSettings.floor_allowance;
@@ -3557,7 +3558,7 @@ void ReleaseFlowFollowing(void) {
   if (CurveLetdownActive) {
     CurveLetdownActive = false;
     // Self-check: if this outdoor unit stops straight after a letdown write, twice, it does not tolerate the smaller margin. Use the normal one until the next reboot
-    if (millis() - LetdownWriteMs < LETDOWN_STOP_WINDOW_MS && ++LetdownStops >= 2) { LetdownGapNow = FOLLOW_MARGIN; }
+    if (millis() - LetdownWriteMs < LETDOWN_STOP_WINDOW_MS && ++LetdownStops >= 2) { LetdownGapNow = LETDOWN_GAP_LOW; }
   }
   if (Flow_Inc_Count == 0) { return; }
   float RestoreFSP = unitSettings.z1_active ? Z1_CurveFSP : FlowTemp_Target;
@@ -3581,7 +3582,9 @@ void ReleaseFlowFollowing(void) {
 //  - At the floor the output is fixed, so the flow rises until the emitters can pass it (mean water temp ~12-13K above room),
 //    whatever the FSP. An FSP below that point only decides when the +2.0C rule stops the outdoor unit.
 //  - The FTC steps the frequency up mainly when flow drops to or below FSP: ~30+/h at flow <= FSP, ~4/h at flow = FSP,
-//    ~1/h at +0.5C, ~0.7/h at +1.0C, ~0.3/h at +1.5C. So following holds FSP 1.0C below the flow.
+//    ~1/h at +0.5C, ~0.7/h at +1.0C, ~0.3/h at +1.5C.
+//  - The outdoor unit also stops well inside the +2.0C rule (Dec 2026, one unit, curve drops aside): 1 in 244h with the flow under 0.95C above FSP, 0.34/h at 1.0C, 1.3/h at 1.5C.
+//    So following holds FSP 0.7C below the flow (1.0C before 7.2.0 / 1.6.2).
 // ===================================================================================================================================
 
 int OATBucket(float oat) {
@@ -3828,14 +3831,13 @@ void HeatingFlowFollower(void) {
     target = flow + FOLLOW_FAST_LEAD;
     FollowLowReads = 0;
   } else if (CurveLetdownActive) {
-    // Ride just inside the FTC's stop limit: the largest drop the unit can be given is what makes it reduce frequency, small steps hardly do.
-    // While the flow is still climbing (e.g. just after a defrost) keep the normal margin.
-    const float gap = (FlowHighPrev > 0 && flow > FlowHighPrev + 0.05f) ? FOLLOW_MARGIN : LetdownGapNow;
+    // Follow the highest recent flow down, one sensor step at a time. 0.7C slows the compressor as well as a larger gap, without the stops logged from 1.0C.
+    const float gap = LetdownGapNow;
     const float follow = FlowHigh - gap;
     if (HeatPump.Status.Defrost != 0) {
       target = fsp;  // The flow is about to fall by itself
     } else if (err >= LetdownGapNow + 0.45f) {
-      target = flow - gap;  // One sensor step from the stop: move up with the flow
+      target = flow - gap;  // Flow a sensor step higher: move up with it
     } else if (follow <= fsp - 0.45f || (fsp > base && follow <= base)) {
       target = follow;  // Raised to the curve below if it is lower
     }
@@ -3865,7 +3867,8 @@ void HeatingFlowFollower(void) {
 
   // The last 0.1 - 0.2C down to the base is written too: left above it, following never ends, and a later curve drop is held back until the compressor stops
   const bool backToBase = (!CurveLetdownActive && target <= FollowBase + 0.05f && fsp > target + 0.05f);
-  if (fabsf(target - fsp) >= 0.25f || backToBase) {
+  const bool upToCeiling = (target >= ceiling - 0.05f && fsp < target - 0.05f);  // Same for the last step up, so all of Max Flow Overshoot can be used
+  if (fabsf(target - fsp) >= 0.25f || backToBase || upToCeiling) {
     HeatPump.SetFlowSetpoint(target, HeatPump.Status.HeatingControlModeZ1, ZONE1);  // Need to avoid overwriting by onboard weather curve..
     write_thermostats();
     HeatPump.Status.Zone1FlowTemperatureSetpoint = target;  // Optimistic, the FTC is slow to report it back
